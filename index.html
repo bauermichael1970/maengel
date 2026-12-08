@@ -45,7 +45,7 @@ main{flex:1;position:relative}
 <body>
 <header>
   <button class="hb" id="bProj"><small>Projekt</small><b id="tProj">–</b></button>
-  <button class="hb" id="bMenu" aria-label="Menü">Export ▾</button>
+  <button class="hb" id="bMenu" aria-label="Anmelden, Abgleich und Export"><small>Cloud</small><b id="tSync">Anmelden</b></button>
   <button class="hb" id="bPlan"><small>Plan</small><b id="tPlan">–</b></button>
   <div class="seg"><button data-v="map" class="on">Plan</button><button data-v="list">Liste</button></div>
 </header>
@@ -528,7 +528,8 @@ const Sync={sb:null,user:null,busy:false,again:false,t:null,state:'nur lokal',ca
     document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')this.run()});
     setInterval(()=>{if(document.visibilityState==='visible')this.run()},60000);
   },
-  set(s){this.state=s;const e=document.getElementById('sync');if(e)e.textContent=s},
+  set(s){this.state=s;const e=document.getElementById('sync');if(e)e.textContent=s;
+    const t=document.getElementById('tSync');if(t)t.textContent=s==='nicht angemeldet'||s==='nur lokal'?'Anmelden':s.startsWith('synchron')?'✓ '+s.slice(9):s==='gleicht ab …'?'⟳ …':s.startsWith('offline')?'offline':'⚠ Fehler'},
   soon(){if(!this.user)return;clearTimeout(this.t);this.t=setTimeout(()=>this.run(),1500)},
   async run(){
     if(!this.user)return;if(this.busy){this.again=true;return}
