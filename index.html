@@ -300,7 +300,7 @@ function showPlan(){
     let vt;map.on('moveend',()=>{clearTimeout(vt);vt=setTimeout(()=>{p.view={c:[map.getCenter().lat,map.getCenter().lng],z:map.getZoom()};put('plans',p,'local')},800)});
   }else{
     map=L.map('map',{crs:L.CRS.Simple,zoomControl:false,minZoom:-6,maxZoom:4,zoomSnap:.25,attributionControl:false});
-    const b=[[-p.h,0],[0,p.w]];L.imageOverlay(p.img,b).addTo(map);map.fitBounds(b);map.setMaxBounds(L.latLngBounds(b).pad(.3));
+    const b=[[-p.h,0],[0,p.w]];L.imageOverlay(p.img,b).addTo(map);map.fitBounds(b);map._mb=L.latLngBounds(b).pad(.3);map.setMaxBounds(map._mb);
   }
   L.control.zoom({position:'topleft'}).addTo(map);L.control.scale&&p.kind==='map'&&L.control.scale({imperial:false,position:'bottomleft'}).addTo(map);
   map.on('click',onMapClick);
@@ -317,19 +317,26 @@ function drawMarkers(){
   if(edit&&!S.defects.some(d=>d.id===edit.id))markers.push(L.marker(posOf(edit,p),{icon:pinIcon(edit,true)}).addTo(map));
 }
 let aimM=null;
+const follow=()=>{if(aimM)aimM.setLatLng(map.getCenter())};
 function setHint(on,txt,start,nr){
   adding=on;$('#hint').hidden=!on;$('#place').hidden=!on;$('#fabs').hidden=!!on;if(txt)$('#hTxt').textContent=txt;$('#hHere').hidden=!(gps&&PL()?.kind==='map');
   if(aimM){aimM.remove();aimM=null}
-  if(on&&map){const ll=start||map.getCenter();aimM=L.marker(ll,{draggable:true,autoPan:true,zIndexOffset:2000,icon:L.divIcon({className:'',html:`<div class="pin sel" style="--c:#d93025"><span>${nr??'+'}</span></div>`,iconSize:[30,40],iconAnchor:[15,40]})}).addTo(map);
-    if(!map.getBounds().contains(ll))map.panTo(ll)}
+  if(!map)return;
+  map.off('move',follow);
+  if(on){
+    map.setMaxBounds(null);
+    if(start)map.setView(start,map.getZoom(),{animate:false});
+    aimM=L.marker(map.getCenter(),{interactive:false,keyboard:false,zIndexOffset:2000,icon:L.divIcon({className:'',html:`<div class="pin sel" style="--c:#d93025"><span>${nr??'+'}</span></div>`,iconSize:[30,40],iconAnchor:[15,40]})}).addTo(map);
+    map.on('move',follow);
+  }else if(map._mb)map.setMaxBounds(map._mb);
 }
-$('#bAdd').onclick=()=>{if(!PL())return openPlans();const p=PL();setHint({mode:'new'},'Pin an die richtige Stelle ziehen oder auf den Plan tippen – dann ✓',p.kind==='map'&&gps&&map.getBounds().contains([gps.lat,gps.lng])?L.latLng(gps.lat,gps.lng):null)};
+$('#bAdd').onclick=()=>{if(!PL())return openPlans();const p=PL();setHint({mode:'new'},'Plan unter dem Pin verschieben oder auf die Stelle tippen – dann ✓',p.kind==='map'&&gps&&map.getBounds().contains([gps.lat,gps.lng])?L.latLng(gps.lat,gps.lng):null)};
 $('#pNo').onclick=()=>{const a=adding;setHint(null);if(a?.mode==='move')openDef(a.id,a.draft)};
 $('#pOk').onclick=()=>{if(!aimM)return;const ll=aimM.getLatLng(),p=PL();
   if(p.kind==='map')return placeAt({lat:ll.lat,lng:ll.lng});
   const x=ll.lng,y=-ll.lat;if(x<0||y<0||x>p.w||y>p.h)return toast('Der Pin liegt außerhalb des Plans');placeAt({x,y})};
-$('#hHere').onclick=()=>{if(gps&&aimM){const ll=L.latLng(gps.lat,gps.lng);aimM.setLatLng(ll);map.setView(ll,Math.max(map.getZoom(),18))}};
-function onMapClick(e){if(adding&&aimM)aimM.setLatLng(e.latlng)}
+$('#hHere').onclick=()=>{if(gps&&aimM)map.setView([gps.lat,gps.lng],Math.max(map.getZoom(),18))};
+function onMapClick(e){if(adding&&aimM)map.panTo(e.latlng)}
 function placeAt(pos){
   const a=adding;setHint(null);
   if(a?.mode==='move'){const dr=a.draft;Object.assign(dr,pos);dr._moved=true;openDef(dr.id,dr);return}
@@ -398,7 +405,7 @@ async function addPhotos(files){edit.pt=edit.pt||[];for(const f of files){try{co
 $('#dCam').onchange=e=>{addPhotos([...e.target.files]);e.target.value=''};
 $('#dGal').onchange=e=>{addPhotos([...e.target.files]);e.target.value=''};
 function readForm(){const d=edit;d.title=$('#dTitle').value.trim();d.gewerk=$('#dGew').value.trim();d.firma=$('#dFirma').value.trim();d.prio=$('#dPrio').value;d.due=$('#dDue').value;d.desc=$('#dDesc').value.trim()}
-$('#dMove').onclick=()=>{readForm();const dr=edit;$$('.sheet').forEach(s=>s.hidden=true);$('#back').hidden=true;setHint({mode:'move',id:dr.id,draft:dr},'Pin von Mangel '+dr.nr+' verschieben – dann ✓',L.latLng(posOf(dr,PL())),dr.nr)};
+$('#dMove').onclick=()=>{readForm();const dr=edit;$$('.sheet').forEach(s=>s.hidden=true);$('#back').hidden=true;setHint({mode:'move',id:dr.id,draft:dr},'Plan unter dem Pin von Mangel '+dr.nr+' verschieben – dann ✓',L.latLng(posOf(dr,PL())),dr.nr)};
 $('#fDef').onsubmit=async e=>{
   e.preventDefault();readForm();const d=edit,old=S.defects.find(x=>x.id===d.id);d.log=d.log||[];
   if(!old)d.log.push({t:Date.now(),x:'Mangel erfasst ('+stOf(d.status).l+')'});
