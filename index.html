@@ -35,7 +35,8 @@ header{background:var(--bar);color:#f3efe9;padding:calc(6px + env(safe-area-inse
 .chip{flex:none;border:1.5px solid var(--line);background:none;border-radius:99px;padding:0 12px;min-height:34px;display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;white-space:nowrap}
 .chip i{width:10px;height:10px;border-radius:50%;background:var(--c)}
 .chip.off{opacity:.45}.chip.off i{background:none;border:2px solid var(--c)}
-#gpsInfo{margin-left:auto;color:var(--mute);font-size:13px;align-self:center;white-space:nowrap}
+#gpsInfo{margin-left:auto;color:var(--mute);font-size:13px;align-self:center;white-space:nowrap;padding-left:8px}
+.sy{border:0;background:none;color:inherit;font-size:13px;padding:6px 0;min-height:34px}
 main{flex:1;position:relative}
 #map{position:absolute;inset:0;background:var(--soft)}
 #empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--mute)}
@@ -143,11 +144,12 @@ details ul{margin:4px 0;padding-left:18px;font-size:13px;color:var(--mute)}
 </div>
 
 <div class="sheet" id="sMenu" hidden>
-  <div class="sh"><h2>Export &amp; Daten</h2><button class="btn" data-close>Schließen</button></div>
+  <div class="sh"><h2>Abgleich &amp; Export</h2><button class="btn" data-close>Schließen</button></div>
+  <div id="acct"></div>
   <div class="row"><button class="btn pri" id="rAll">PDF-Bericht – gefilterte Mängel</button><button class="btn" id="rOpen">PDF-Bericht – nur offene</button></div>
   <div class="row"><button class="btn" id="xCsv">Mängelliste als CSV (Excel)</button></div>
   <div class="row"><button class="btn" id="xBak">Sicherung exportieren (.json)</button><label class="btn">Sicherung einspielen<input type="file" id="xImp" accept=".json,application/json" hidden></label></div>
-  <p class="meta">Alle Daten liegen nur auf diesem Gerät im Browser. Regelmäßig sichern – mit der Sicherung lassen sich Projekte auch auf ein anderes Gerät übertragen.</p>
+  <p class="meta">Ohne Anmeldung liegen die Daten nur auf diesem Gerät. Mit Anmeldung werden Projekte, Pläne, Mängel und Fotos automatisch zwischen allen deinen Geräten abgeglichen – auch nach Arbeit ohne Netz.</p>
 </div>
 
 <div class="sheet" id="sDef" hidden>
@@ -175,6 +177,7 @@ details ul{margin:4px 0;padding-left:18px;font-size:13px;color:var(--mute)}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.110.0/dist/umd/supabase.min.js"></script>
 <script>
 {
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -197,7 +200,7 @@ const TILES={
 
 /* ---------- Speicher (IndexedDB) ---------- */
 const DB={db:null,
-  open(){return new Promise((res,rej)=>{const r=indexedDB.open('maengel',1);r.onupgradeneeded=()=>{['projects','plans','defects'].forEach(s=>r.result.createObjectStore(s,{keyPath:'id'}))};r.onsuccess=()=>{this.db=r.result;res()};r.onerror=()=>rej(r.error)})},
+  open(){return new Promise((res,rej)=>{const r=indexedDB.open('maengel',2);r.onupgradeneeded=()=>{['projects','plans','defects','tomb'].forEach(s=>{if(!r.result.objectStoreNames.contains(s))r.result.createObjectStore(s,{keyPath:'id'})})};r.onsuccess=()=>{this.db=r.result;res()};r.onerror=()=>rej(r.error)})},
   all(s){return new Promise((res,rej)=>{const q=this.db.transaction(s).objectStore(s).getAll();q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})},
   put(s,o){return new Promise((res,rej)=>{const t=this.db.transaction(s,'readwrite');t.objectStore(s).put(o);t.oncomplete=()=>res(o);t.onerror=()=>rej(t.error)})},
   del(s,id){return new Promise((res,rej)=>{const t=this.db.transaction(s,'readwrite');t.objectStore(s).delete(id);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}
@@ -211,8 +214,8 @@ const PL=()=>S.plans.find(p=>p.id===cur.plan);
 const projPlans=()=>S.plans.filter(p=>p.projectId===cur.proj);
 const projDefs=()=>S.defects.filter(d=>d.projectId===cur.proj);
 const visible=d=>!cur.hide.includes(d.status);
-async function put(s,o){const a=S[s],i=a.findIndex(x=>x.id===o.id);i<0?a.push(o):a[i]=o;try{await DB.put(s,o)}catch(e){toast('Speichern fehlgeschlagen: '+e.message)}return o}
-async function del(s,id){S[s]=S[s].filter(x=>x.id!==id);try{await DB.del(s,id)}catch(e){}}
+async function put(s,o,mode){if(!mode){o._u=Date.now();o._dirty=1;delete o._starter}const a=S[s],i=a.findIndex(x=>x.id===o.id);i<0?a.push(o):a[i]=o;try{await DB.put(s,o)}catch(e){toast('Speichern fehlgeschlagen: '+e.message)}if(!mode)Sync.soon();return o}
+async function del(s,id,remote){S[s]=S[s].filter(x=>x.id!==id);try{await DB.del(s,id);if(!remote){await DB.put('tomb',{id,kind:s,_u:Date.now()});Sync.soon()}}catch(e){}}
 
 let tt;function toast(m,ms=2600){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,ms)}
 
@@ -227,9 +230,9 @@ function renderHead(){
   $('#tProj').textContent=P()?.name||'–';$('#tPlan').textContent=PL()?.name||'kein Plan';
   $$('.seg button').forEach(b=>b.classList.toggle('on',b.dataset.v===cur.view));
   const defs=projDefs();
-  $('#filters').innerHTML=ST.map(s=>`<button class="chip ${cur.hide.includes(s.k)?'off':''}" data-k="${s.k}" style="--c:${s.c}"><i></i>${s.l} ${defs.filter(d=>d.status===s.k).length}</button>`).join('')+`<span id="gpsInfo">${gps?'GPS ±'+Math.round(gps.acc)+' m':''}</span>`;
+  $('#filters').innerHTML=ST.map(s=>`<button class="chip ${cur.hide.includes(s.k)?'off':''}" data-k="${s.k}" style="--c:${s.c}"><i></i>${s.l} ${defs.filter(d=>d.status===s.k).length}</button>`).join('')+`<span id="gpsInfo">${gps?'GPS ±'+Math.round(gps.acc)+' m · ':''}<button id="sync" class="sy">${esc(Sync.state)}</button></span>`;
 }
-$('#filters').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const k=b.dataset.k;cur.hide=cur.hide.includes(k)?cur.hide.filter(x=>x!==k):[...cur.hide,k];saveCur();renderAll()};
+$('#filters').onclick=e=>{if(e.target.closest('#sync')){renderAccount();openSheet('sMenu');return}const b=e.target.closest('.chip');if(!b)return;const k=b.dataset.k;cur.hide=cur.hide.includes(k)?cur.hide.filter(x=>x!==k):[...cur.hide,k];saveCur();renderAll()};
 $$('.seg button').forEach(b=>b.onclick=()=>{cur.view=b.dataset.v;saveCur();renderAll()});
 function renderAll(){renderHead();$('#list').hidden=cur.view!=='list';$('#fabs').style.display=cur.view==='list'?'none':'';if(cur.view==='list')renderList();else drawMarkers()}
 
@@ -246,7 +249,7 @@ function showPlan(){
     (first||base[TILES.ortho.n]).addTo(map);
     L.control.layers(base,null,{position:'topright'}).addTo(map);
     map.on('baselayerchange',e=>{cur.layer=e.layer._k;saveCur()});
-    let vt;map.on('moveend',()=>{clearTimeout(vt);vt=setTimeout(()=>{p.view={c:[map.getCenter().lat,map.getCenter().lng],z:map.getZoom()};put('plans',p)},800)});
+    let vt;map.on('moveend',()=>{clearTimeout(vt);vt=setTimeout(()=>{p.view={c:[map.getCenter().lat,map.getCenter().lng],z:map.getZoom()};put('plans',p,'local')},800)});
   }else{
     map=L.map('map',{crs:L.CRS.Simple,zoomControl:false,minZoom:-6,maxZoom:4,zoomSnap:.25,attributionControl:false});
     const b=[[-p.h,0],[0,p.w]];L.imageOverlay(p.img,b).addTo(map);map.fitBounds(b);map.setMaxBounds(L.latLngBounds(b).pad(.3));
@@ -380,6 +383,7 @@ $('#projList').onclick=async e=>{const t=e.target.closest('[data-sel],[data-ren]
 };
 $('#fProj').onsubmit=async e=>{e.preventDefault();const n=$('#newProj').value.trim();if(!n)return;$('#newProj').value='';const p=await newProject(n);selectProj(p.id);closeSheet();openPlans()};
 async function newProject(name){return put('projects',{id:uid(),name,created:Date.now()})}
+async function starter(){const p=await put('projects',{id:uid(),name:'Mein erstes Projekt',created:Date.now(),_starter:1},'local');await put('plans',{id:uid(),projectId:p.id,kind:'map',name:'Lageplan Orthofoto',view:{c:[47.27,11.4],z:10},created:Date.now(),_starter:1},'local');return p}
 function selectProj(id){cur.proj=id;const pl=projPlans();cur.plan=pl.find(p=>p.id===cur.plan)?.id||pl[0]?.id||null;saveCur();showPlan()}
 
 /* ---------- Pläne ---------- */
@@ -494,7 +498,7 @@ async function report(onlyOpen){
   dl(doc.output('blob'),`Maengelbericht_${safe(pr.name)}_${today()}.pdf`);toast('Bericht erstellt');
 }
 function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},3000)}
-$('#bMenu').onclick=()=>openSheet('sMenu');
+$('#bMenu').onclick=()=>{renderAccount();openSheet('sMenu')};
 $('#rAll').onclick=()=>report(false).catch(e=>toast('Fehler: '+e.message,5000));
 $('#rOpen').onclick=()=>report(true).catch(e=>toast('Fehler: '+e.message,5000));
 $('#xCsv').onclick=()=>{
@@ -510,14 +514,137 @@ $('#xImp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)
     for(const s of ['projects','plans','defects'])for(const o of j[s])await put(s,o);
     if(!P())selectProj(S.projects[0].id);else showPlan();closeSheet();toast('Sicherung eingespielt')}catch(err){toast('Import fehlgeschlagen: '+err.message,5000)}};
 
+/* ---------- Cloud-Abgleich (Supabase) ---------- */
+const SB_URL='https://zsiosbysnqpzdegizwkk.supabase.co',SB_KEY='sb_publishable_YhZAGnuAZKA1fGDlGNDDaw_TquKQy1V',BUCKET='maengel';
+const sha=async t=>[...new Uint8Array(await crypto.subtle.digest('SHA-1',new TextEncoder().encode(t)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+const blobToUrl=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);r.readAsDataURL(b)});
+const Sync={sb:null,user:null,busy:false,again:false,t:null,state:'nur lokal',cache:new Map(),done:new Set(),
+  init(){
+    if(!window.supabase||SB_URL.startsWith('__'))return this.set('nur lokal');
+    this.sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+    this.sb.auth.onAuthStateChange((ev,ses)=>{const u=ses?.user||null,ch=(u?.id||null)!==(this.user?.id||null);this.user=u;
+      if(!u)this.set('nicht angemeldet');renderAccount();if(u&&ch)setTimeout(()=>this.run(),50)});
+    addEventListener('online',()=>this.run());
+    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')this.run()});
+    setInterval(()=>{if(document.visibilityState==='visible')this.run()},60000);
+  },
+  set(s){this.state=s;const e=document.getElementById('sync');if(e)e.textContent=s},
+  soon(){if(!this.user)return;clearTimeout(this.t);this.t=setTimeout(()=>this.run(),1500)},
+  async run(){
+    if(!this.user)return;if(this.busy){this.again=true;return}
+    if(!navigator.onLine)return this.set('offline – wartet');
+    this.busy=true;this.set('gleicht ab …');
+    try{
+      const uid=this.user.id,fk='mg.first.'+uid;
+      let n=0;
+      if(!localStorage.getItem(fk)){
+        n=await this.pull();
+        if(S.projects.some(p=>!p._starter))for(const p of S.projects.filter(p=>p._starter&&!S.defects.some(d=>d.projectId===p.id)&&!S.plans.some(x=>x.projectId===p.id&&!x._starter))){
+          for(const x of S.plans.filter(x=>x.projectId===p.id))await del('plans',x.id,true);await del('projects',p.id,true);n++}
+        for(const s of ['projects','plans','defects'])for(const o of S[s])if(!o._u||o._starter){o._u=o._u||o.created||Date.now();o._dirty=1;await DB.put(s,o)}
+        await this.push();for(const s of ['projects','plans'])for(const o of S[s])if(o._starter){delete o._starter;await DB.put(s,o)}localStorage.setItem(fk,'1');
+      }else{await this.push();n=await this.pull()}
+      const d=new Date();this.set('synchron '+pad(d.getHours())+':'+pad(d.getMinutes()));
+      if(n)this.refresh();
+    }catch(e){console.error(e);this.set('Abgleich-Fehler');toast('Abgleich fehlgeschlagen: '+(e.message||e),4000)}
+    finally{this.busy=false;if(this.again){this.again=false;this.soon()}}
+  },
+  async up(u){
+    if(typeof u!=='string'||!u.startsWith('data:'))return u;
+    const key=this.user.id+'/'+await sha(u)+(u.startsWith('data:image/png')?'.png':'.jpg');
+    this.cache.set(key,u);
+    if(!this.done.has(key)){
+      const blob=await (await fetch(u)).blob();
+      const {error}=await this.sb.storage.from(BUCKET).upload(key,blob,{contentType:blob.type,upsert:false});
+      if(error&&!/exist|duplicate|409/i.test((error.message||'')+' '+(error.statusCode||'')+' '+(error.error||'')))throw error;
+      this.done.add(key);
+    }
+    return 'sb:'+key;
+  },
+  async get(ref){
+    if(typeof ref!=='string'||!ref.startsWith('sb:'))return ref;
+    const key=ref.slice(3);if(this.cache.has(key))return this.cache.get(key);
+    const {data,error}=await this.sb.storage.from(BUCKET).download(key);if(error)throw error;
+    const u=await blobToUrl(data);this.cache.set(key,u);this.done.add(key);return u;
+  },
+  async remember(o){
+    for(const u of [...(o?.photos||[]),o?.img].filter(Boolean))if(u.startsWith('data:')){const key=this.user.id+'/'+await sha(u)+(u.startsWith('data:image/png')?'.png':'.jpg');this.cache.set(key,u);this.done.add(key)}
+  },
+  async pack(o){const d={...o};delete d._dirty;delete d._moved;delete d._starter;if(d.photos)d.photos=await Promise.all(d.photos.map(p=>this.up(p)));if(d.img)d.img=await this.up(d.img);return d},
+  async unpack(d){const o={...d};if(o.photos)o.photos=await Promise.all(o.photos.map(p=>this.get(p)));if(o.img)o.img=await this.get(o.img);return o},
+  async push(){
+    const uid=this.user.id,T=this.sb.from('maengel_items'),todo=[];
+    for(const s of ['projects','plans','defects'])for(const o of S[s])if(o._dirty)todo.push({s,o,u:o._u});
+    for(let i=0;i<todo.length;i+=20){
+      const ch=todo.slice(i,i+20),rows=[];
+      for(const x of ch)rows.push({owner:uid,id:x.o.id,kind:x.s,data:await this.pack(x.o),deleted:false,updated_at:x.u||Date.now()});
+      const {error}=await T.upsert(rows,{onConflict:'owner,id'});if(error)throw error;
+      for(const x of ch)if(x.o._u===x.u){x.o._dirty=0;await DB.put(x.s,x.o)}
+    }
+    const tombs=await DB.all('tomb');
+    if(tombs.length){
+      const {error}=await T.upsert(tombs.map(t=>({owner:uid,id:t.id,kind:t.kind,data:null,deleted:true,updated_at:t._u})),{onConflict:'owner,id'});if(error)throw error;
+      for(const t of tombs)await DB.del('tomb',t.id);
+    }
+  },
+  async pull(){
+    const uid=this.user.id,lk='mg.last.'+uid,last=localStorage.getItem(lk);
+    const since=new Date((last?Date.parse(last):0)-10000).toISOString();
+    let all=[];
+    for(let from=0;;from+=500){
+      const {data,error}=await this.sb.from('maengel_items').select('id,kind,data,deleted,updated_at,server_ts').gt('server_ts',since).order('server_ts').range(from,from+499);
+      if(error)throw error;all.push(...data);if(data.length<500)break;
+    }
+    let n=0;const rank={projects:0,plans:1,defects:2};
+    all.sort((a,b)=>(rank[a.kind]??9)-(rank[b.kind]??9));
+    for(const r of all){
+      if(!S[r.kind])continue;const loc=S[r.kind].find(x=>x.id===r.id);
+      if(loc&&(loc._u||0)>=r.updated_at)continue;
+      if(r.deleted){if(loc){await del(r.kind,r.id,true);n++}continue}
+      if(!r.data)continue;
+      if(loc)await this.remember(loc);
+      const o=await this.unpack(r.data);o._u=r.updated_at;o._dirty=0;
+      if(r.kind==='plans'&&loc?.view)o.view=loc.view;
+      await put(r.kind,o,'remote');n++;
+    }
+    if(all.length)localStorage.setItem(lk,all.reduce((m,r)=>r.server_ts>m?r.server_ts:m,last||''));
+    return n;
+  },
+  refresh(){
+    if(!P()){if(S.projects.length)selectProj(S.projects[0].id);return}
+    if(cur.plan&&!PL()){selectProj(cur.proj);return}
+    if(!cur.plan&&projPlans().length){selectProj(cur.proj);return}
+    renderAll();
+  }
+};
+function renderAccount(){
+  const a=document.getElementById('acct');if(!a)return;
+  if(!Sync.sb){a.innerHTML='<p class="meta">Cloud-Abgleich ist in dieser Version nicht eingerichtet.</p>';return}
+  if(Sync.user){
+    a.innerHTML=`<p class="meta">Cloud-Abgleich aktiv für <b>${esc(Sync.user.email)}</b> · ${esc(Sync.state)}</p><div class="row"><button class="btn pri" id="aSync">Jetzt abgleichen</button><button class="btn" id="aOut">Abmelden</button></div>`;
+    $('#aSync').onclick=()=>Sync.run().then(renderAccount);
+    $('#aOut').onclick=async()=>{if(!confirm('Abmelden? Die Daten bleiben auf diesem Gerät, werden aber nicht mehr abgeglichen.'))return;await Sync.sb.auth.signOut();renderAccount()};
+  }else{
+    a.innerHTML=`<p class="meta"><b>Cloud-Abgleich</b> – mit deinem Konto anmelden, dann sind alle Geräte auf demselben Stand.</p>
+    <form id="aForm"><input class="inp" id="aMail" type="email" autocomplete="username" placeholder="E-Mail" required><input class="inp" id="aPw" type="password" autocomplete="current-password" placeholder="Passwort (mind. 8 Zeichen)" required minlength="8" style="margin-top:8px">
+    <div class="row"><button class="btn pri">Anmelden</button><button type="button" class="btn" id="aReg">Konto anlegen</button></div></form><p class="meta" id="aMsg"></p>`;
+    const msg=t=>$('#aMsg').textContent=t;
+    $('#aForm').onsubmit=async e=>{e.preventDefault();msg('Anmelden …');const {error}=await Sync.sb.auth.signInWithPassword({email:$('#aMail').value.trim(),password:$('#aPw').value});msg(error?(/invalid login/i.test(error.message)?'E-Mail oder Passwort falsch.':/not confirmed/i.test(error.message)?'E-Mail noch nicht bestätigt – Link in der Bestätigungs-Mail öffnen.':'Anmeldung fehlgeschlagen: '+error.message):'')};
+    $('#aReg').onclick=async()=>{if(!$('#aForm').reportValidity())return;msg('Konto wird angelegt …');
+      const {data,error}=await Sync.sb.auth.signUp({email:$('#aMail').value.trim(),password:$('#aPw').value,options:{emailRedirectTo:location.href.split('#')[0]}});
+      msg(error?'Fehler: '+error.message:(data.session?'':'Bestätigungs-Mail gesendet – Link darin öffnen, dann hier anmelden.'))};
+  }
+}
+
 /* ---------- Start ---------- */
 (async()=>{
   try{await DB.open();for(const s of ['projects','plans','defects'])S[s]=await DB.all(s)}catch(e){toast('Lokaler Speicher nicht verfügbar – Daten gehen beim Schließen verloren',6000)}
   try{navigator.storage?.persist?.()}catch(e){}
-  if(!S.projects.length){const p=await newProject('Mein erstes Projekt');await put('plans',{id:uid(),projectId:p.id,kind:'map',name:'Lageplan Orthofoto',view:{c:[47.27,11.4],z:10},created:Date.now()})}
+  if(!S.projects.length)await starter();
   if(!P())cur.proj=S.projects[0].id;
   selectProj(cur.proj);
   if(!window.L)toast('Kartenbibliothek nicht geladen – Internetverbindung prüfen',6000);
+  Sync.init();
 })();
 }
 </script>
