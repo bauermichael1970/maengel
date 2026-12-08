@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#171513">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Mängelerfassung</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<style>
+/* VOICE: Baustellen-Werkzeug, nüchtern, schnell mit Handschuhen bedienbar
+   IDEA: Mängelliste + Plan mit Stecknadeln wie ein Begehungsprotokoll
+   PICTURE: der Plan / das Orthofoto selbst, randlos
+   COLOUR/TYPE: Stein, Schwarz, Ziegelrot; Schibsted Grotesk
+   LAYOUT: Kopfleiste, Statusfilter, Plan vollflächig, Blatt von unten */
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#221f1c);--ink:light-dark(#141210,#eeebe6);--mute:light-dark(#6b655e,#a59e95);--line:light-dark(#d4cfc7,#3a3530);--soft:light-dark(#f3f1ed,#2a2622);--acc:#c8371e;--bar:#171513}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 'Schibsted Grotesk',system-ui,-apple-system,sans-serif;display:flex;flex-direction:column;overflow:hidden;-webkit-tap-highlight-color:transparent}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+header{background:var(--bar);color:#f3efe9;padding:calc(6px + env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 6px max(10px,env(safe-area-inset-left));display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.hb{background:#2b2724;border:0;border-radius:10px;min-height:42px;padding:0 12px;color:#f3efe9;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px}
+.hb small{color:#a59e95;font-size:13px}
+.hb b{overflow:hidden;text-overflow:ellipsis}
+.seg{display:flex;background:#2b2724;border-radius:10px;padding:3px}
+.seg button{border:0;background:none;color:#cfc8bf;padding:0 14px;border-radius:8px;min-height:36px;font-weight:600}
+.seg button.on{background:#f3efe9;color:#171513}
+#filters{display:flex;gap:6px;overflow-x:auto;padding:8px 10px;background:var(--panel);border-bottom:1px solid var(--line);scrollbar-width:none}
+.chip{flex:none;border:1.5px solid var(--line);background:none;border-radius:99px;padding:0 12px;min-height:34px;display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;white-space:nowrap}
+.chip i{width:10px;height:10px;border-radius:50%;background:var(--c)}
+.chip.off{opacity:.45}.chip.off i{background:none;border:2px solid var(--c)}
+#gpsInfo{margin-left:auto;color:var(--mute);font-size:13px;align-self:center;white-space:nowrap}
+main{flex:1;position:relative}
+#map{position:absolute;inset:0;background:var(--soft)}
+#empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+  <button class="hb" id="bProj"><small>Projekt</small><b id="tProj">–</b></button>
+  <button class="hb" id="bMenu" aria-label="Menü">Export ▾</button>
+  <button class="hb" id="bPlan"><small>Plan</small><b id="tPlan">–</b></button>
+  <div class="seg"><button data-v="map" class="on">Plan</button><button data-v="list">Liste</button></div>
+</header>
+<nav id="filters"></nav>
+
+<style>
+.pin{position:relative;width:30px;height:40px}
+.pin span{position:absolute;left:0;top:0;width:30px;height:30px;border-radius:50%;background:var(--c);color:#fff;border:2.5px solid #fff;display:grid;place-items:center;font:700 13px/1 'Schibsted Grotesk',sans-serif;box-shadow:0 2px 6px #0006}
+.pin::after{content:"";position:absolute;left:9px;top:26px;border:6px solid transparent;border-top:12px solid var(--c)}
+.pin.sel span{outline:3px solid #ffd54a;outline-offset:1px}
+.gdot{width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 2px #1a73e855,0 1px 4px #0007}
+#fabs{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:calc(30px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:flex-end;gap:10px;z-index:500}
+.fab{border:0;border-radius:99px;min-height:52px;padding:0 20px;font-weight:700;box-shadow:0 3px 10px #0005;display:flex;align-items:center;gap:8px}
+#bAdd{background:var(--acc);color:#fff;font-size:17px}
+#bGps{background:var(--panel);width:52px;padding:0;justify-content:center}
+#bGps.on{background:#1a73e8;color:#fff}
+#bGps svg{width:24px;height:24px}
+#hint{position:absolute;left:10px;right:10px;top:10px;z-index:600;background:var(--bar);color:#fff;border-radius:12px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;box-shadow:0 3px 12px #0006}
+#hint p{margin:0;flex:1 1 180px;font-weight:600}
+#hint button{border:0;border-radius:8px;min-height:40px;padding:0 12px;font-weight:600}
+#hHere{background:#1a73e8;color:#fff}
+#list{position:absolute;inset:0;overflow-y:auto;padding:10px 10px 100px}
+#q{width:100%;min-height:44px;border:1.5px solid var(--line);border-radius:10px;padding:0 12px;background:var(--panel);font-size:16px;margin-bottom:10px}
+.it{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;background:var(--panel);border-radius:12px;padding:10px;margin-bottom:8px;border-left:5px solid var(--c);cursor:pointer}
+.it .th{width:64px;height:64px;border-radius:8px;background:var(--soft) center/cover;display:grid;place-items:center;color:var(--mute);font-weight:700}
+.it h3{margin:0 0 2px;font-size:16px;line-height:1.3}
+.it p{margin:0;color:var(--mute);font-size:13px}
+.badge{display:inline-block;background:var(--c);color:#fff;border-radius:6px;padding:1px 7px;font-size:12px;font-weight:700;margin-right:4px}
+.late{color:var(--acc);font-weight:700}
+.none{color:var(--mute);text-align:center;padding:40px 10px}
+</style>
+<main>
+  <div id="map"></div>
+  <div id="empty" hidden></div>
+  <section id="list" hidden><input id="q" type="search" placeholder="Suchen: Nr., Text, Firma, Gewerk"><div id="items"></div></section>
+  <div id="hint" hidden><p id="hTxt">Tippe auf den Plan, um den Mangel zu setzen</p><button id="hHere">An meiner GPS-Position</button><button id="hCancel">Abbrechen</button></div>
+  <div id="fabs">
+    <button class="fab" id="bGps" aria-label="GPS"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8"/></svg></button>
+    <button class="fab" id="bAdd">+ Mangel</button>
+  </div>
+</main>
+
+<style>
+#back{position:fixed;inset:0;background:#0007;z-index:900}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:1000;background:var(--panel);border-radius:18px 18px 0 0;max-height:92vh;overflow-y:auto;padding:0 16px calc(18px + env(safe-area-inset-bottom));max-width:720px;margin:0 auto;box-shadow:0 -6px 24px #0005}
+.sh{position:sticky;top:0;background:var(--panel);display:flex;align-items:center;gap:10px;padding:14px 0 10px;z-index:2}
+.sh h2{margin:0;font-size:20px;flex:1}
+.btn{border:1.5px solid var(--line);background:var(--panel);border-radius:10px;min-height:44px;padding:0 14px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer}
+.pri{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.danger{color:var(--acc)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.row>*{flex:1 1 140px}.end{justify-content:space-between}
+label.f{display:block;font-size:13px;color:var(--mute);font-weight:600;margin:10px 0 0}
+label.f input,label.f select,label.f textarea,.inp{display:block;width:100%;margin-top:4px;border:1.5px solid var(--line);border-radius:10px;min-height:44px;padding:8px 10px;background:var(--soft);font-size:16px;color:var(--ink)}
+.g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 10px}
+.dh{display:flex;gap:10px;align-items:center}
+.nr{flex:none;background:var(--c,#d93025);color:#fff;border-radius:50%;width:40px;height:40px;display:grid;place-items:center;font-weight:700}
+#dTitle{font-size:18px;font-weight:600}
+.stseg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:12px}
+.stseg button{border:1.5px solid var(--c);background:none;border-radius:10px;min-height:44px;font-size:13px;font-weight:700;color:var(--c);padding:2px}
+.stseg button.on{background:var(--c);color:#fff}
+.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin-top:12px}
+.ph{position:relative;aspect-ratio:1;border-radius:10px;background:var(--soft) center/cover;cursor:zoom-in}
+.ph button{position:absolute;top:4px;right:4px;width:30px;height:30px;border-radius:50%;border:0;background:#000a;color:#fff;font-weight:700}
+.meta{font-size:13px;color:var(--mute);margin-top:10px}
+.meta a{color:inherit}
+.li{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+.li .nm{flex:1;cursor:pointer;min-height:40px;display:flex;flex-direction:column;justify-content:center}
+.li .nm b.cur::before{content:"● ";color:var(--acc)}
+.li small{color:var(--mute)}
+.li .btn{min-height:38px;padding:0 10px;font-size:14px}
+details summary{cursor:pointer;color:var(--mute);font-size:14px;margin-top:12px;min-height:32px}
+details ul{margin:4px 0;padding-left:18px;font-size:13px;color:var(--mute)}
+#viewer{position:fixed;inset:0;z-index:1200;background:#000;display:grid;place-items:center}
+#viewer img{max-width:100%;max-height:100%}
+#viewer button{position:absolute;top:calc(12px + env(safe-area-inset-top));right:12px}
+#toast{position:fixed;left:50%;bottom:calc(100px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--bar);color:#fff;padding:10px 16px;border-radius:10px;z-index:1300;max-width:90vw;font-size:15px;box-shadow:0 3px 12px #0006}
+.leaflet-container{font-family:inherit}
+@media(max-width:380px){.stseg button{font-size:12px}}
+</style>
+<div id="back" hidden></div>
+
+<div class="sheet" id="sProj" hidden>
+  <div class="sh"><h2>Projekte</h2><button class="btn" data-close>Schließen</button></div>
+  <div id="projList"></div>
+  <form id="fProj" class="row"><input class="inp" id="newProj" placeholder="Neues Projekt, z. B. TG Kufstein" required><button class="btn pri">Anlegen</button></form>
+</div>
+
+<div class="sheet" id="sPlan" hidden>
+  <div class="sh"><h2>Pläne</h2><button class="btn" data-close>Schließen</button></div>
+  <div id="planList"></div>
+  <div class="row">
+    <button class="btn" id="addMap">+ Karte mit Orthofoto</button>
+    <label class="btn">+ PDF- oder Bildplan<input type="file" id="addPdf" accept="application/pdf,.pdf,image/*" hidden></label>
+  </div>
+  <p class="meta">Karte: Orthofoto von basemap.at, Mängel werden mit GPS-Koordinaten gespeichert. PDF-Plan: z. B. Tiefgaragen-Grundriss, Mängel werden auf den Plan gesetzt (GPS wird zusätzlich mitgeschrieben, wenn verfügbar).</p>
+</div>
+
+<div class="sheet" id="sMenu" hidden>
+  <div class="sh"><h2>Export &amp; Daten</h2><button class="btn" data-close>Schließen</button></div>
+  <div class="row"><button class="btn pri" id="rAll">PDF-Bericht – gefilterte Mängel</button><button class="btn" id="rOpen">PDF-Bericht – nur offene</button></div>
+  <div class="row"><button class="btn" id="xCsv">Mängelliste als CSV (Excel)</button></div>
+  <div class="row"><button class="btn" id="xBak">Sicherung exportieren (.json)</button><label class="btn">Sicherung einspielen<input type="file" id="xImp" accept=".json,application/json" hidden></label></div>
+  <p class="meta">Alle Daten liegen nur auf diesem Gerät im Browser. Regelmäßig sichern – mit der Sicherung lassen sich Projekte auch auf ein anderes Gerät übertragen.</p>
+</div>
+
+<div class="sheet" id="sDef" hidden>
+  <form id="fDef">
+    <div class="sh"><div class="dh" style="flex:1"><span class="nr" id="dNr"></span><input class="inp" id="dTitle" required placeholder="Kurztext, z. B. Abplatzung Stütze C4"></div><button type="button" class="btn" data-close>✕</button></div>
+    <div class="stseg" id="dSt"></div>
+    <div class="g2">
+      <label class="f">Gewerk<input id="dGew" list="lGew" autocomplete="off"></label>
+      <label class="f">Priorität<select id="dPrio"></select></label>
+      <label class="f">Zuständig (Firma)<input id="dFirma" list="lFirma" autocomplete="off"></label>
+      <label class="f">Frist<input id="dDue" type="date"></label>
+    </div>
+    <label class="f">Beschreibung<textarea id="dDesc" rows="3"></textarea></label>
+    <div class="photos" id="dPhotos"></div>
+    <div class="row"><label class="btn">Foto aufnehmen<input type="file" id="dCam" accept="image/*" capture="environment" hidden></label><label class="btn">Aus Galerie<input type="file" id="dGal" accept="image/*" multiple hidden></label></div>
+    <div class="meta" id="dPos"></div>
+    <details><summary>Verlauf</summary><ul id="dLog"></ul></details>
+    <div class="row end"><button type="button" class="btn danger" id="dDel">Löschen</button><button type="button" class="btn" id="dMove">Position ändern</button><button class="btn pri">Speichern</button></div>
+  </form>
+</div>
+<datalist id="lGew"></datalist><datalist id="lFirma"></datalist>
+<div id="viewer" hidden><img alt="Foto"><button class="btn">Schließen</button></div>
+<div id="toast" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const ST=[{k:'offen',l:'Offen',c:'#d93025'},{k:'arbeit',l:'In Bearbeitung',c:'#e8710a'},{k:'erledigt',l:'Erledigt',c:'#1a73e8'},{k:'abgenommen',l:'Abgenommen',c:'#188038'}];
+const stOf=k=>ST.find(s=>s.k===k)||ST[0];
+const PRIO=['Niedrig','Mittel','Hoch','Gefahr in Verzug'];
+const GEW=['Betoninstandsetzung','Beschichtung','Abdichtung','Entwässerung','Fugen','Bodenmarkierung','Elektro','Haustechnik','Brandschutz','Schlosser','Verkehrsführung','Sonstiges'];
+const pad=n=>String(n).padStart(2,'0');
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+const fmtD=s=>s?s.split('-').reverse().join('.'):'';
+const fmtT=t=>new Date(t).toLocaleString('de-AT',{dateStyle:'short',timeStyle:'short'});
+const safe=s=>String(s).replace(/[^\wäöüÄÖÜß-]+/g,'_');
+const TILES={
+  ortho:{n:'Orthofoto (basemap.at)',u:'https://maps.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg',o:{maxNativeZoom:19,attribution:'© basemap.at'}},
+  grau:{n:'Grundkarte grau',u:'https://maps.wien.gv.at/basemap/bmapgrau/normal/google3857/{z}/{y}/{x}.png',o:{maxNativeZoom:19,attribution:'© basemap.at'}},
+  esri:{n:'Satellit (Esri, weltweit)',u:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',o:{maxNativeZoom:19,attribution:'© Esri'}}
+};
+
+/* ---------- Speicher (IndexedDB) ---------- */
+const DB={db:null,
+  open(){return new Promise((res,rej)=>{const r=indexedDB.open('maengel',1);r.onupgradeneeded=()=>{['projects','plans','defects'].forEach(s=>r.result.createObjectStore(s,{keyPath:'id'}))};r.onsuccess=()=>{this.db=r.result;res()};r.onerror=()=>rej(r.error)})},
+  all(s){return new Promise((res,rej)=>{const q=this.db.transaction(s).objectStore(s).getAll();q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})},
+  put(s,o){return new Promise((res,rej)=>{const t=this.db.transaction(s,'readwrite');t.objectStore(s).put(o);t.oncomplete=()=>res(o);t.onerror=()=>rej(t.error)})},
+  del(s,id){return new Promise((res,rej)=>{const t=this.db.transaction(s,'readwrite');t.objectStore(s).delete(id);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}
+};
+const S={projects:[],plans:[],defects:[]};
+let cur={proj:null,plan:null,view:'map',layer:'ortho',hide:[]};
+try{Object.assign(cur,JSON.parse(localStorage.getItem('mg.cur')||'{}'))}catch(e){}
+const saveCur=()=>{try{localStorage.setItem('mg.cur',JSON.stringify(cur))}catch(e){}};
+const P=()=>S.projects.find(p=>p.id===cur.proj);
+const PL=()=>S.plans.find(p=>p.id===cur.plan);
+const projPlans=()=>S.plans.filter(p=>p.projectId===cur.proj);
+const projDefs=()=>S.defects.filter(d=>d.projectId===cur.proj);
+const visible=d=>!cur.hide.includes(d.status);
+async function put(s,o){const a=S[s],i=a.findIndex(x=>x.id===o.id);i<0?a.push(o):a[i]=o;try{await DB.put(s,o)}catch(e){toast('Speichern fehlgeschlagen: '+e.message)}return o}
+async function del(s,id){S[s]=S[s].filter(x=>x.id!==id);try{await DB.del(s,id)}catch(e){}}
+
+let tt;function toast(m,ms=2600){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,ms)}
+
+/* ---------- Blätter ---------- */
+function openSheet(id){$$('.sheet').forEach(s=>s.hidden=true);$('#'+id).hidden=false;$('#back').hidden=false}
+function closeSheet(){$$('.sheet').forEach(s=>s.hidden=true);$('#back').hidden=true;if(edit){edit=null;drawMarkers()}}
+$('#back').onclick=closeSheet;
+document.addEventListener('click',e=>{if(e.target.closest('[data-close]'))closeSheet()});
+
+/* ---------- Kopf, Filter ---------- */
+function renderHead(){
+  $('#tProj').textContent=P()?.name||'–';$('#tPlan').textContent=PL()?.name||'kein Plan';
+  $$('.seg button').forEach(b=>b.classList.toggle('on',b.dataset.v===cur.view));
+  const defs=projDefs();
+  $('#filters').innerHTML=ST.map(s=>`<button class="chip ${cur.hide.includes(s.k)?'off':''}" data-k="${s.k}" style="--c:${s.c}"><i></i>${s.l} ${defs.filter(d=>d.status===s.k).length}</button>`).join('')+`<span id="gpsInfo">${gps?'GPS ±'+Math.round(gps.acc)+' m':''}</span>`;
+}
+$('#filters').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const k=b.dataset.k;cur.hide=cur.hide.includes(k)?cur.hide.filter(x=>x!==k):[...cur.hide,k];saveCur();renderAll()};
+$$('.seg button').forEach(b=>b.onclick=()=>{cur.view=b.dataset.v;saveCur();renderAll()});
+function renderAll(){renderHead();$('#list').hidden=cur.view!=='list';$('#fabs').style.display=cur.view==='list'?'none':'';if(cur.view==='list')renderList();else drawMarkers()}
+
+/* ---------- Karte / Plan ---------- */
+let map=null,layer=null,markers=[],gpsLyr=null,edit=null,adding=null,firstFix=false;
+function showPlan(){
+  if(map){map.remove();map=null}gpsLyr=null;
+  const p=PL();$('#empty').hidden=!!p;
+  if(!p){$('#empty').innerHTML=`<div><p>Noch kein Plan in diesem Projekt.</p><button class="btn pri" id="eAdd">Plan hinzufügen</button></div>`;$('#eAdd').onclick=()=>openPlans();renderAll();return}
+  if(p.kind==='map'){
+    map=L.map('map',{zoomControl:false,maxZoom:22}).setView(p.view?.c||[47.27,11.4],p.view?.z||10);
+    const base={};let first=null;
+    for(const k in TILES){const t=L.tileLayer(TILES[k].u,{...TILES[k].o,maxZoom:22});base[TILES[k].n]=t;t._k=k;if(k===cur.layer)first=t}
+    (first||base[TILES.ortho.n]).addTo(map);
+    L.control.layers(base,null,{position:'topright'}).addTo(map);
+    map.on('baselayerchange',e=>{cur.layer=e.layer._k;saveCur()});
+    let vt;map.on('moveend',()=>{clearTimeout(vt);vt=setTimeout(()=>{p.view={c:[map.getCenter().lat,map.getCenter().lng],z:map.getZoom()};put('plans',p)},800)});
+  }else{
+    map=L.map('map',{crs:L.CRS.Simple,zoomControl:false,minZoom:-6,maxZoom:4,zoomSnap:.25,attributionControl:false});
+    const b=[[-p.h,0],[0,p.w]];L.imageOverlay(p.img,b).addTo(map);map.fitBounds(b);map.setMaxBounds(L.latLngBounds(b).pad(.3));
+  }
+  L.control.zoom({position:'topleft'}).addTo(map);L.control.scale&&p.kind==='map'&&L.control.scale({imperial:false,position:'bottomleft'}).addTo(map);
+  map.on('click',onMapClick);
+  drawGps();renderAll();
+}
+const posOf=(d,p)=>p.kind==='map'?[d.lat,d.lng]:[-d.y,d.x];
+function pinIcon(d,sel){return L.divIcon({className:'',html:`<div class="pin ${sel?'sel':''}" style="--c:${stOf(d.status).c}"><span>${d.nr}</span></div>`,iconSize:[30,40],iconAnchor:[15,40]})}
+function drawMarkers(){
+  if(!map)return;markers.forEach(m=>m.remove());markers=[];const p=PL();if(!p)return;
+  S.defects.filter(d=>d.planId===p.id&&(visible(d)||edit?.id===d.id)).forEach(d=>{
+    const src=edit?.id===d.id?edit:d;
+    const m=L.marker(posOf(src,p),{icon:pinIcon(src,edit?.id===d.id),zIndexOffset:edit?.id===d.id?1000:0}).addTo(map);
+    m.on('click',()=>openDef(d.id));markers.push(m)});
+  if(edit&&!S.defects.some(d=>d.id===edit.id))markers.push(L.marker(posOf(edit,p),{icon:pinIcon(edit,true)}).addTo(map));
+}
+function setHint(on,txt){adding=on;$('#hint').hidden=!on;if(txt)$('#hTxt').textContent=txt;$('#hHere').hidden=!(gps&&PL()?.kind==='map')}
+$('#bAdd').onclick=()=>{if(!PL())return openPlans();setHint({mode:'new'},'Tippe auf den Plan, um den Mangel zu setzen')};
+$('#hCancel').onclick=()=>{const a=adding;setHint(null);if(a?.mode==='move')openDef(a.id,a.draft)};
+$('#hHere').onclick=()=>{if(gps)placeAt({lat:gps.lat,lng:gps.lng})};
+function onMapClick(e){
+  if(!adding)return;const p=PL();
+  if(p.kind==='map')placeAt({lat:e.latlng.lat,lng:e.latlng.lng});
+  else{const x=e.latlng.lng,y=-e.latlng.lat;if(x<0||y<0||x>p.w||y>p.h)return toast('Bitte innerhalb des Plans tippen');placeAt({x,y})}
+}
+function placeAt(pos){
+  const a=adding;setHint(null);
+  if(a.mode==='move'){const dr=a.draft;Object.assign(dr,pos);dr._moved=true;openDef(dr.id,dr);return}
+  const nr=Math.max(0,...projDefs().map(d=>d.nr))+1;
+  const d={id:uid(),projectId:cur.proj,planId:cur.plan,nr,title:'',desc:'',gewerk:'',firma:'',prio:'Mittel',due:'',status:'offen',photos:[],created:Date.now(),log:[],...pos};
+  if(gps)d.gps={lat:gps.lat,lng:gps.lng,acc:Math.round(gps.acc)};
+  openDef(d.id,d,true);
+}
+
+/* ---------- GPS ---------- */
+let gps=null,watch=null;
+$('#bGps').onclick=()=>{
+  if(watch!=null){navigator.geolocation.clearWatch(watch);watch=null;gps=null;$('#bGps').classList.remove('on');drawGps();renderHead();return}
+  if(!navigator.geolocation)return toast('GPS wird von diesem Browser nicht unterstützt');
+  if(!window.isSecureContext)return toast('GPS braucht eine https-Adresse – siehe Hinweis zur Einrichtung',4000);
+  firstFix=true;$('#bGps').classList.add('on');toast('GPS wird gesucht …');
+  watch=navigator.geolocation.watchPosition(p=>{
+    gps={lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy};drawGps();renderHead();
+    if(adding)$('#hHere').hidden=PL()?.kind!=='map';
+    if(firstFix&&map&&PL()?.kind==='map'){map.setView([gps.lat,gps.lng],Math.max(map.getZoom(),18));firstFix=false}
+  },e=>{toast('GPS: '+(e.code===1?'Zugriff verweigert':e.message),4000);if(e.code===1){$('#bGps').click()}},{enableHighAccuracy:true,maximumAge:3000,timeout:30000});
+};
+function drawGps(){
+  if(gpsLyr){gpsLyr.remove();gpsLyr=null}
+  if(!gps||!map||PL()?.kind!=='map')return;
+  gpsLyr=L.layerGroup([L.circle([gps.lat,gps.lng],{radius:gps.acc,color:'#1a73e8',weight:1,fillOpacity:.12,interactive:false}),L.marker([gps.lat,gps.lng],{icon:L.divIcon({className:'',html:'<div class="gdot"></div>',iconSize:[18,18]}),interactive:false})]).addTo(map);
+}
+
+/* ---------- Mangel bearbeiten ---------- */
+$('#dSt').innerHTML=ST.map(s=>`<button type="button" data-k="${s.k}" style="--c:${s.c}">${s.l}</button>`).join('');
+$('#dPrio').innerHTML=PRIO.map(p=>`<option>${p}</option>`).join('');
+let isNew=false;
+function openDef(id,draft,neu){
+  const d=draft||structuredClone(S.defects.find(x=>x.id===id));if(!d)return;
+  edit=d;isNew=!!neu||(!S.defects.some(x=>x.id===d.id));
+  if(d.planId!==cur.plan){cur.plan=d.planId;saveCur();showPlan()}
+  if(cur.view==='list'){cur.view='map';saveCur();renderAll()}
+  $('#dNr').textContent=d.nr;$('#dNr').style.setProperty('--c',stOf(d.status).c);
+  $('#dTitle').value=d.title;$('#dGew').value=d.gewerk;$('#dFirma').value=d.firma;$('#dPrio').value=d.prio;$('#dDue').value=d.due;$('#dDesc').value=d.desc;
+  $('#lGew').innerHTML=[...new Set([...GEW,...S.defects.map(x=>x.gewerk).filter(Boolean)])].map(v=>`<option value="${esc(v)}">`).join('');
+  $('#lFirma').innerHTML=[...new Set(S.defects.map(x=>x.firma).filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('');
+  $('#dDel').hidden=isNew;
+  renderSt();renderPhotos();renderPos();
+  $('#dLog').innerHTML=(d.log||[]).slice().reverse().map(l=>`<li>${fmtT(l.t)} – ${esc(l.x)}</li>`).join('')||'<li>noch keine Einträge</li>';
+  openSheet('sDef');drawMarkers();
+  const p=PL();if(map&&p)map.panTo(posOf(d,p),{animate:true});
+  if(isNew)setTimeout(()=>$('#dTitle').focus(),150);
+}
+function renderSt(){$$('#dSt button').forEach(b=>b.classList.toggle('on',b.dataset.k===edit.status));$('#dNr').style.setProperty('--c',stOf(edit.status).c)}
+$('#dSt').onclick=e=>{const b=e.target.closest('button');if(!b)return;edit.status=b.dataset.k;renderSt()};
+function renderPhotos(){
+  $('#dPhotos').innerHTML=edit.photos.map((ph,i)=>`<div class="ph" data-i="${i}" style="background-image:url(${ph})"><button type="button" data-rm="${i}" aria-label="Foto entfernen">✕</button></div>`).join('');
+}
+$('#dPhotos').onclick=e=>{const rm=e.target.closest('[data-rm]');if(rm){if(confirm('Foto entfernen?')){edit.photos.splice(+rm.dataset.rm,1);renderPhotos()}return}
+  const ph=e.target.closest('.ph');if(ph){$('#viewer img').src=edit.photos[+ph.dataset.i];$('#viewer').hidden=false}};
+$('#viewer').onclick=()=>$('#viewer').hidden=true;
+function renderPos(){
+  const d=edit,p=S.plans.find(x=>x.id===d.planId);let h='Plan: '+esc(p?.name||'');
+  if(p?.kind==='map')h+=` · <a href="https://www.google.com/maps?q=${d.lat.toFixed(6)},${d.lng.toFixed(6)}" target="_blank" rel="noopener">${d.lat.toFixed(6)}, ${d.lng.toFixed(6)}</a>`;
+  if(d.gps)h+=`<br>GPS bei Erfassung: ${d.gps.lat.toFixed(6)}, ${d.gps.lng.toFixed(6)} (±${d.gps.acc} m)`;
+  h+=`<br>Erfasst ${fmtT(d.created)}${d.updated?' · geändert '+fmtT(d.updated):''}`;
+  $('#dPos').innerHTML=h;
+}
+function compress(file,max=1600,q=.8){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{const s=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',q))};im.onerror=()=>rej(new Error('Bild nicht lesbar'));im.src=u})}
+async function addPhotos(files){for(const f of files){try{edit.photos.push(await compress(f))}catch(e){toast(e.message)}}renderPhotos()}
+$('#dCam').onchange=e=>{addPhotos([...e.target.files]);e.target.value=''};
+$('#dGal').onchange=e=>{addPhotos([...e.target.files]);e.target.value=''};
+function readForm(){const d=edit;d.title=$('#dTitle').value.trim();d.gewerk=$('#dGew').value.trim();d.firma=$('#dFirma').value.trim();d.prio=$('#dPrio').value;d.due=$('#dDue').value;d.desc=$('#dDesc').value.trim()}
+$('#dMove').onclick=()=>{readForm();const dr=edit;$$('.sheet').forEach(s=>s.hidden=true);$('#back').hidden=true;setHint({mode:'move',id:dr.id,draft:dr},'Tippe auf die neue Position von Mangel '+dr.nr)};
+$('#fDef').onsubmit=async e=>{
+  e.preventDefault();readForm();const d=edit,old=S.defects.find(x=>x.id===d.id);d.log=d.log||[];
+  if(!old)d.log.push({t:Date.now(),x:'Mangel erfasst ('+stOf(d.status).l+')'});
+  else{if(old.status!==d.status)d.log.push({t:Date.now(),x:'Status: '+stOf(old.status).l+' → '+stOf(d.status).l});
+    if(d._moved)d.log.push({t:Date.now(),x:'Position geändert'});
+    if(d.photos.length!==old.photos.length)d.log.push({t:Date.now(),x:'Fotos: '+d.photos.length});
+    d.updated=Date.now()}
+  delete d._moved;edit=null;await put('defects',d);closeSheet();renderAll();toast('Mangel '+d.nr+' gespeichert');
+};
+$('#dDel').onclick=async()=>{if(!confirm('Mangel '+edit.nr+' wirklich löschen?'))return;await del('defects',edit.id);edit=null;closeSheet();renderAll()};
+
+/* ---------- Liste ---------- */
+$('#q').oninput=renderList;
+function renderList(){
+  const q=$('#q').value.trim().toLowerCase();
+  const ds=projDefs().filter(visible).filter(d=>!q||[d.nr,d.title,d.desc,d.firma,d.gewerk].join(' ').toLowerCase().includes(q)).sort((a,b)=>b.nr-a.nr);
+  const t=today();
+  $('#items').innerHTML=ds.map(d=>{const s=stOf(d.status),pl=S.plans.find(p=>p.id===d.planId);const late=d.due&&d.due<t&&(d.status==='offen'||d.status==='arbeit');
+    return `<div class="it" data-id="${d.id}" style="--c:${s.c}"><div class="th" ${d.photos[0]?`style="background-image:url(${d.photos[0]})"`:''}>${d.photos[0]?'':'#'+d.nr}</div><div><h3>#${d.nr} ${esc(d.title||'(ohne Titel)')}</h3><p><span class="badge">${s.l}</span>${esc(d.gewerk)}${d.firma?' · '+esc(d.firma):''}</p><p>${esc(pl?.name||'')}${d.due?` · <span class="${late?'late':''}">Frist ${fmtD(d.due)}</span>`:''} · ${d.photos.length} Foto${d.photos.length===1?'':'s'}</p></div></div>`}).join('')||`<p class="none">Keine Mängel für diesen Filter.</p>`;
+}
+$('#items').onclick=e=>{const it=e.target.closest('.it');if(it)openDef(it.dataset.id)};
+
+/* ---------- Projekte ---------- */
+$('#bProj').onclick=()=>{renderProjList();openSheet('sProj')};
+function renderProjList(){
+  $('#projList').innerHTML=S.projects.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(p=>{const ds=S.defects.filter(d=>d.projectId===p.id);const open=ds.filter(d=>d.status==='offen'||d.status==='arbeit').length;
+    return `<div class="li"><div class="nm" data-sel="${p.id}"><b class="${p.id===cur.proj?'cur':''}">${esc(p.name)}</b><small>${ds.length} Mängel, ${open} offen</small></div><button class="btn" data-ren="${p.id}">Umbenennen</button><button class="btn danger" data-del="${p.id}">Löschen</button></div>`}).join('');
+}
+$('#projList').onclick=async e=>{const t=e.target.closest('[data-sel],[data-ren],[data-del]');if(!t)return;
+  if(t.dataset.sel){selectProj(t.dataset.sel);closeSheet()}
+  else if(t.dataset.ren){const p=S.projects.find(x=>x.id===t.dataset.ren);const n=prompt('Projektname',p.name);if(n?.trim()){p.name=n.trim();await put('projects',p);renderProjList();renderHead()}}
+  else{const p=S.projects.find(x=>x.id===t.dataset.del);if(!confirm(`Projekt „${p.name}" mit allen Plänen und Mängeln löschen?`))return;
+    for(const d of S.defects.filter(d=>d.projectId===p.id))await del('defects',d.id);for(const x of S.plans.filter(x=>x.projectId===p.id))await del('plans',x.id);await del('projects',p.id);
+    if(cur.proj===p.id){if(!S.projects.length)await newProject('Neues Projekt');selectProj(S.projects[0].id)}renderProjList()}
+};
+$('#fProj').onsubmit=async e=>{e.preventDefault();const n=$('#newProj').value.trim();if(!n)return;$('#newProj').value='';const p=await newProject(n);selectProj(p.id);closeSheet();openPlans()};
+async function newProject(name){return put('projects',{id:uid(),name,created:Date.now()})}
+function selectProj(id){cur.proj=id;const pl=projPlans();cur.plan=pl.find(p=>p.id===cur.plan)?.id||pl[0]?.id||null;saveCur();showPlan()}
+
+/* ---------- Pläne ---------- */
+$('#bPlan').onclick=()=>openPlans();
+function openPlans(){renderPlanList();openSheet('sPlan')}
+function renderPlanList(){
+  $('#planList').innerHTML=projPlans().map(p=>{const n=S.defects.filter(d=>d.planId===p.id).length;
+    return `<div class="li"><div class="nm" data-sel="${p.id}"><b class="${p.id===cur.plan?'cur':''}">${esc(p.name)}</b><small>${p.kind==='map'?'Karte / Orthofoto':'PDF-Plan'} · ${n} Mängel</small></div><button class="btn" data-ren="${p.id}">Umbenennen</button><button class="btn danger" data-del="${p.id}">Löschen</button></div>`}).join('')||'<p class="meta">Noch keine Pläne.</p>';
+}
+$('#planList').onclick=async e=>{const t=e.target.closest('[data-sel],[data-ren],[data-del]');if(!t)return;
+  if(t.dataset.sel){cur.plan=t.dataset.sel;saveCur();closeSheet();showPlan()}
+  else if(t.dataset.ren){const p=S.plans.find(x=>x.id===t.dataset.ren);const n=prompt('Planname',p.name);if(n?.trim()){p.name=n.trim();await put('plans',p);renderPlanList();renderHead()}}
+  else{const p=S.plans.find(x=>x.id===t.dataset.del);const n=S.defects.filter(d=>d.planId===p.id).length;if(!confirm(`Plan „${p.name}"${n?` und ${n} Mängel darauf`:''} löschen?`))return;
+    for(const d of S.defects.filter(d=>d.planId===p.id))await del('defects',d.id);await del('plans',p.id);if(cur.plan===p.id){cur.plan=projPlans()[0]?.id||null;saveCur();showPlan()}renderPlanList()}
+};
+$('#addMap').onclick=async()=>{
+  const c=gps?[gps.lat,gps.lng]:(map&&PL()?.kind==='map'?[map.getCenter().lat,map.getCenter().lng]:[47.27,11.4]);
+  const p=await put('plans',{id:uid(),projectId:cur.proj,kind:'map',name:'Lageplan Orthofoto',view:{c,z:gps?18:10},created:Date.now()});
+  cur.plan=p.id;saveCur();closeSheet();showPlan();
+};
+if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+$('#addPdf').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  const name=f.name.replace(/\.[^.]+$/,'');toast('Plan wird eingelesen …',60000);
+  try{
+    let c;
+    if(/pdf$/i.test(f.type)||/\.pdf$/i.test(f.name)){
+      const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;let pg=1;
+      if(pdf.numPages>1){const a=prompt(`Das PDF hat ${pdf.numPages} Seiten. Welche Seite als Plan verwenden?`,'1');pg=Math.min(pdf.numPages,Math.max(1,parseInt(a)||1))}
+      const page=await pdf.getPage(pg),v0=page.getViewport({scale:1});
+      const s=Math.min(6000/Math.max(v0.width,v0.height),Math.sqrt(15e6/(v0.width*v0.height)));
+      const vp=page.getViewport({scale:s});c=document.createElement('canvas');c.width=Math.floor(vp.width);c.height=Math.floor(vp.height);
+      const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);await page.render({canvasContext:x,viewport:vp}).promise;
+    }else{
+      const u=URL.createObjectURL(f),im=await loadImg(u);const s=Math.min(1,Math.sqrt(15e6/(im.width*im.height)));c=document.createElement('canvas');c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);
+    }
+    const p=await put('plans',{id:uid(),projectId:cur.proj,kind:'pdf',name,img:c.toDataURL('image/jpeg',.88),w:c.width,h:c.height,created:Date.now()});
+    cur.plan=p.id;saveCur();closeSheet();showPlan();toast('Plan „'+name+'" geladen');
+  }catch(err){toast('Plan konnte nicht gelesen werden: '+err.message,5000)}
+};
+
+/* ---------- Bilder für Bericht ---------- */
+function loadImg(src,cors){return new Promise((res,rej)=>{const i=new Image();if(cors)i.crossOrigin='anonymous';i.onload=()=>res(i);i.onerror=()=>rej(new Error('Bild'));i.src=src})}
+function drawPin(x,cx,cy,nr,col,s){const r=11*s;x.fillStyle=col;x.beginPath();x.moveTo(cx,cy);x.lineTo(cx-r*.62,cy-r*1.2);x.lineTo(cx+r*.62,cy-r*1.2);x.closePath();x.fill();
+  x.beginPath();x.arc(cx,cy-r*1.75,r,0,7);x.fill();x.lineWidth=2.2*s;x.strokeStyle='#fff';x.stroke();x.fillStyle='#fff';x.font=`bold ${Math.round(r*1.05)}px sans-serif`;x.textAlign='center';x.textBaseline='middle';x.fillText(nr,cx,cy-r*1.72)}
+async function planShot(p,defs,center){
+  const im=await loadImg(p.img);let sx=0,sy=0,sw=p.w,sh=p.h;
+  if(center){sw=Math.min(p.w,Math.max(500,Math.round(p.w*.2)));sh=Math.min(p.h,Math.round(sw*.62));sx=Math.max(0,Math.min(p.w-sw,center.x-sw/2));sy=Math.max(0,Math.min(p.h-sh,center.y-sh/2))}
+  const W=center?1000:Math.min(2400,sw),k=W/sw,c=document.createElement('canvas');c.width=W;c.height=Math.round(sh*k);const x=c.getContext('2d');
+  x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,sx,sy,sw,sh,0,0,c.width,c.height);
+  const ps=center?1.5:Math.max(1,c.width/1300);defs.forEach(d=>drawPin(x,(d.x-sx)*k,(d.y-sy)*k,d.nr,stOf(d.status).c,ps));return c.toDataURL('image/jpeg',.85)}
+function wp(lat,lng,z){const n=256*2**z,r=lat*Math.PI/180;return{x:(lng+180)/360*n,y:(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n}}
+async function mapShot(defs,center){
+  let z,cx,cy,W=1200,H=800;
+  if(center){z=19;W=1000;H=620;const q=wp(center.lat,center.lng,z);cx=q.x;cy=q.y}
+  else{const la=defs.map(d=>d.lat),ln=defs.map(d=>d.lng);let a,b;for(z=19;z>3;z--){a=wp(Math.max(...la),Math.min(...ln),z);b=wp(Math.min(...la),Math.max(...ln),z);if(b.x-a.x<W-140&&b.y-a.y<H-180)break}cx=(a.x+b.x)/2;cy=(a.y+b.y)/2}
+  const x0=cx-W/2,y0=cy-H/2;
+  for(const k of [cur.layer==='esri'?'esri':'ortho','esri']){
+    try{const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d'),jobs=[];
+      for(let tx=Math.floor(x0/256);tx<=Math.floor((x0+W)/256);tx++)for(let ty=Math.floor(y0/256);ty<=Math.floor((y0+H)/256);ty++){
+        const u=TILES[k].u.replace('{s}',1+((tx+ty)&3)).replace('{z}',z).replace('{x}',tx).replace('{y}',ty);
+        jobs.push(loadImg(u,true).then(im=>x.drawImage(im,tx*256-x0,ty*256-y0)))}
+      await Promise.all(jobs);
+      defs.forEach(d=>{const q=wp(d.lat,d.lng,z);drawPin(x,q.x-x0,q.y-y0,d.nr,stOf(d.status).c,center?1.5:1.2)});
+      return c.toDataURL('image/jpeg',.85)}catch(e){}
+  }
+  return null;
+}
+const dims=src=>loadImg(src).then(i=>({w:i.width,h:i.height}));
+
+/* ---------- PDF-Bericht ---------- */
+async function report(onlyOpen){
+  if(!window.jspdf)return toast('Bericht-Bibliothek nicht geladen (Internet?)');
+  const pr=P();let ds=projDefs().filter(d=>onlyOpen?(d.status==='offen'||d.status==='arbeit'):visible(d)).sort((a,b)=>a.nr-b.nr);
+  if(!ds.length)return toast('Keine Mängel für den Bericht');
+  closeSheet();toast('Bericht wird erstellt …',120000);
+  const doc=new jspdf.jsPDF({unit:'mm',format:'a4'}),M=14,PW=210-2*M;let y=M;
+  const need=h=>{if(y+h>297-M){doc.addPage();y=M}};
+  const T=(s,x,yy,o)=>doc.text(String(s),x,yy,o);
+  doc.setFont('helvetica','bold');doc.setFontSize(22);T('Mängelbericht',M,y+8);y+=16;
+  doc.setFontSize(13);T(pr.name,M,y);y+=6;doc.setFont('helvetica','normal');doc.setFontSize(9);doc.setTextColor(110);
+  T('Stand '+new Date().toLocaleString('de-AT')+' · '+ds.length+' Mängel'+(onlyOpen?' (nur offene / in Bearbeitung)':''),M,y);y+=9;doc.setTextColor(0);doc.setFontSize(10);
+  ST.forEach(s=>{doc.setFillColor(s.c);doc.circle(M+2,y-1.3,1.8,'F');T(s.l+': '+ds.filter(d=>d.status===s.k).length,M+6,y);y+=5.5});y+=4;
+  const cols=[[M,'Nr'],[M+10,'Mangel'],[M+92,'Status'],[M+120,'Zuständig'],[M+158,'Frist']];
+  const head=()=>{doc.setFillColor(230,227,222);doc.rect(M,y-4.5,PW,7,'F');doc.setFont('helvetica','bold');doc.setFontSize(9);cols.forEach(c=>T(c[1],c[0]+1,y));doc.setFont('helvetica','normal');y+=6};
+  head();
+  for(const d of ds){const tl=doc.splitTextToSize(d.title||'',80),fl=doc.splitTextToSize(d.firma||'',36),h=Math.max(tl.length,fl.length)*4+2;
+    if(y+h>297-M){doc.addPage();y=M+4;head()}
+    T(d.nr,M+1,y);T(tl,M+11,y);doc.setTextColor(stOf(d.status).c);T(stOf(d.status).l,M+93,y);doc.setTextColor(0);T(fl,M+121,y);T(fmtD(d.due),M+159,y);
+    doc.setDrawColor(220);doc.line(M,y+h-3.5,M+PW,y+h-3.5);y+=h}
+  for(const p of projPlans()){const on=ds.filter(d=>d.planId===p.id);if(!on.length)continue;
+    const img=p.kind==='map'?await mapShot(on):await planShot(p,on);if(!img)continue;
+    doc.addPage();y=M;doc.setFont('helvetica','bold');doc.setFontSize(13);T('Übersicht: '+p.name,M,y+5);y+=10;
+    const dm=await dims(img);let w=PW,h=w*dm.h/dm.w;if(h>297-M-y){h=297-M-y;w=h*dm.w/dm.h}doc.addImage(img,'JPEG',M,y,w,h);
+    if(p.kind==='map'){doc.setFontSize(7);doc.setFont('helvetica','normal');doc.setTextColor(110);T('Luftbild: basemap.at / Esri',M,y+h+4);doc.setTextColor(0)}}
+  doc.addPage();y=M;
+  for(const d of ds){
+    const s=stOf(d.status),p=S.plans.find(x=>x.id===d.planId);need(50);
+    doc.setFillColor(s.c);doc.rect(M,y,PW,9,'F');doc.setTextColor(255);doc.setFont('helvetica','bold');doc.setFontSize(12);
+    T('#'+d.nr+'  '+doc.splitTextToSize(d.title||'(ohne Titel)',140)[0],M+3,y+6.2);doc.setFontSize(10);T(s.l,M+PW-3,y+6.2,{align:'right'});doc.setTextColor(0);y+=14;
+    const rows=[['Priorität',d.prio],['Gewerk',d.gewerk],['Zuständig',d.firma],['Frist',fmtD(d.due)],['Plan',p?.name],['Position',p?.kind==='map'?d.lat.toFixed(6)+', '+d.lng.toFixed(6):''],['GPS bei Erfassung',d.gps?`${d.gps.lat.toFixed(6)}, ${d.gps.lng.toFixed(6)} (±${d.gps.acc} m)`:''],['Erfasst',fmtT(d.created)+(d.updated?' · geändert '+fmtT(d.updated):'')]].filter(r=>r[1]);
+    doc.setFontSize(9);for(const r of rows){need(5);doc.setFont('helvetica','bold');T(r[0],M,y);doc.setFont('helvetica','normal');T(String(r[1]),M+34,y);y+=4.6}
+    if(d.desc){y+=1;const L=doc.splitTextToSize(d.desc,PW);for(const l of L){need(5);T(l,M,y);y+=4.4}}
+    y+=3;
+    const ims=[];const sh=p?(p.kind==='map'?await mapShot([d],d):await planShot(p,[d],d)):null;if(sh)ims.push(sh);ims.push(...d.photos);
+    for(let i=0;i<ims.length;i+=2){const pair=ims.slice(i,i+2),ds2=await Promise.all(pair.map(dims));const cw=(PW-4)/2;
+      const sz=ds2.map(m=>{let w=cw,h=w*m.h/m.w;if(h>70){h=70;w=h*m.w/m.h}return{w,h}});const rh=Math.max(...sz.map(z=>z.h));need(rh+4);
+      pair.forEach((im,j)=>doc.addImage(im,'JPEG',M+j*(cw+4),y,sz[j].w,sz[j].h));y+=rh+4}
+    y+=6;doc.setDrawColor(200);need(4);doc.line(M,y-3,M+PW,y-3);
+  }
+  const n=doc.getNumberOfPages();doc.setFontSize(8);doc.setTextColor(120);for(let i=1;i<=n;i++){doc.setPage(i);T(pr.name+' · Mängelbericht · Seite '+i+'/'+n,105,292,{align:'center'})}
+  dl(doc.output('blob'),`Maengelbericht_${safe(pr.name)}_${today()}.pdf`);toast('Bericht erstellt');
+}
+function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},3000)}
+$('#bMenu').onclick=()=>openSheet('sMenu');
+$('#rAll').onclick=()=>report(false).catch(e=>toast('Fehler: '+e.message,5000));
+$('#rOpen').onclick=()=>report(true).catch(e=>toast('Fehler: '+e.message,5000));
+$('#xCsv').onclick=()=>{
+  const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  const rows=[['Nr','Titel','Status','Priorität','Gewerk','Zuständig','Frist','Plan','Breite','Länge','GPS Breite','GPS Länge','Erfasst','Beschreibung','Fotos']];
+  projDefs().sort((a,b)=>a.nr-b.nr).forEach(d=>{const p=S.plans.find(x=>x.id===d.planId);rows.push([d.nr,d.title,stOf(d.status).l,d.prio,d.gewerk,d.firma,fmtD(d.due),p?.name,d.lat?.toFixed(6),d.lng?.toFixed(6),d.gps?.lat.toFixed(6),d.gps?.lng.toFixed(6),fmtT(d.created),d.desc,d.photos.length])});
+  dl(new Blob(['﻿'+rows.map(r=>r.map(q).join(';')).join('\r\n')],{type:'text/csv'}),`Maengel_${safe(P().name)}_${today()}.csv`);
+};
+$('#xBak').onclick=()=>dl(new Blob([JSON.stringify({app:'maengel',v:1,date:Date.now(),...S})],{type:'application/json'}),`Maengel_Sicherung_${today()}.json`);
+$('#xImp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{const j=JSON.parse(await f.text());if(j.app!=='maengel')throw new Error('keine Sicherung dieser App');
+    if(!confirm(`Sicherung mit ${j.projects.length} Projekten und ${j.defects.length} Mängeln einspielen? Gleiche Einträge werden überschrieben.`))return;
+    for(const s of ['projects','plans','defects'])for(const o of j[s])await put(s,o);
+    if(!P())selectProj(S.projects[0].id);else showPlan();closeSheet();toast('Sicherung eingespielt')}catch(err){toast('Import fehlgeschlagen: '+err.message,5000)}};
+
+/* ---------- Start ---------- */
+(async()=>{
+  try{await DB.open();for(const s of ['projects','plans','defects'])S[s]=await DB.all(s)}catch(e){toast('Lokaler Speicher nicht verfügbar – Daten gehen beim Schließen verloren',6000)}
+  try{navigator.storage?.persist?.()}catch(e){}
+  if(!S.projects.length){const p=await newProject('Mein erstes Projekt');await put('plans',{id:uid(),projectId:p.id,kind:'map',name:'Lageplan Orthofoto',view:{c:[47.27,11.4],z:10},created:Date.now()})}
+  if(!P())cur.proj=S.projects[0].id;
+  selectProj(cur.proj);
+  if(!window.L)toast('Kartenbibliothek nicht geladen – Internetverbindung prüfen',6000);
+})();
+}
+</script>
+</body>
+</html>
