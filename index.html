@@ -24,7 +24,10 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 'Schibsted Gr
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-header{background:var(--bar);color:#f3efe9;padding:calc(6px + env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 6px max(10px,env(safe-area-inset-left));display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+header{background:var(--bar);color:#f3efe9;padding:calc(6px + env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 6px max(10px,env(safe-area-inset-left));display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px}
+#bPlan{grid-column:1}header .seg{grid-column:2/4}
+@media(max-width:520px){#bRep small,#bMenu small{display:none}.hb{padding:0 10px;gap:4px}}
+@media(max-width:430px){.hb small{display:none}}
 .hb{background:#2b2724;border:0;border-radius:10px;min-height:42px;padding:0 12px;color:#f3efe9;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px}
 .hb small{color:#a59e95;font-size:13px}
 .hb b{overflow:hidden;text-overflow:ellipsis}
@@ -45,6 +48,7 @@ main{flex:1;position:relative}
 <body>
 <header>
   <button class="hb" id="bProj"><small>Projekt</small><b id="tProj">–</b></button>
+  <button class="hb" id="bRep" aria-label="PDF-Bericht erstellen"><small>PDF</small><b>Bericht</b></button>
   <button class="hb" id="bMenu" aria-label="Anmelden, Abgleich und Export"><small>Cloud</small><b id="tSync">Anmelden</b></button>
   <button class="hb" id="bPlan"><small>Plan</small><b id="tPlan">–</b></button>
   <div class="seg"><button data-v="map" class="on">Plan</button><button data-v="list">Liste</button></div>
@@ -682,6 +686,7 @@ $('#pvBack').onclick=()=>{pvJob++;$('#pv').hidden=true;$('#pvPages').innerHTML='
 function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},3000)}
 $('#bMenu').onclick=()=>{renderAccount();openSheet('sMenu')};
 $('#rNew').onclick=()=>openReport();
+$('#bRep').onclick=()=>{if(!projDefs().length)return toast('Noch keine Einträge in diesem Projekt');openReport()};
 $('#xCsv').onclick=()=>{
   const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
   const rows=[['Nr','Titel','Status','Priorität','Gewerk','Zuständig','Frist','Plan','Breite','Länge','GPS Breite','GPS Länge','Erfasst','Beschreibung','Fotos']];
