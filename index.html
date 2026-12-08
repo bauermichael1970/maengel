@@ -116,6 +116,10 @@ label.f input,label.f select,label.f textarea,.inp{display:block;width:100%;marg
 .li .nm b.cur::before{content:"● ";color:var(--acc)}
 .li small{color:var(--mute)}
 .li .btn{min-height:38px;padding:0 10px;font-size:14px}
+.dfoot{position:sticky;bottom:calc(-18px - env(safe-area-inset-bottom));background:var(--panel);margin:12px -16px 0;padding:10px 16px calc(14px + env(safe-area-inset-bottom));display:flex;justify-content:space-between;align-items:flex-end;gap:8px;border-top:1px solid var(--line);z-index:3}
+.dfoot .lc{display:flex;flex-wrap:wrap;gap:8px}.dfoot .rc{display:flex;flex-direction:column;align-items:flex-end;gap:10px;flex:none}
+.cam{width:64px;height:64px;border-radius:50%;background:var(--acc);color:#fff;display:grid;place-items:center;box-shadow:0 3px 10px #0004;cursor:pointer}
+.cam svg{width:30px;height:30px}.sv{min-width:120px;min-height:50px;font-size:17px}
 details summary{cursor:pointer;color:var(--mute);font-size:14px;margin-top:12px;min-height:32px}
 details ul{margin:4px 0;padding-left:18px;font-size:13px;color:var(--mute)}
 #viewer{position:fixed;inset:0;z-index:1200;background:#000;display:grid;place-items:center}
@@ -164,10 +168,11 @@ details ul{margin:4px 0;padding-left:18px;font-size:13px;color:var(--mute)}
     </div>
     <label class="f">Beschreibung<textarea id="dDesc" rows="3"></textarea></label>
     <div class="photos" id="dPhotos"></div>
-    <div class="row"><label class="btn">Foto aufnehmen<input type="file" id="dCam" accept="image/*" capture="environment" hidden></label><label class="btn">Aus Galerie<input type="file" id="dGal" accept="image/*" multiple hidden></label></div>
+    <div class="row"><label class="btn">Fotos aus Galerie<input type="file" id="dGal" accept="image/*" multiple hidden></label></div>
     <div class="meta" id="dPos"></div>
     <details><summary>Verlauf</summary><ul id="dLog"></ul></details>
-    <div class="row end"><button type="button" class="btn danger" id="dDel">Löschen</button><button type="button" class="btn" id="dMove">Position ändern</button><button class="btn pri">Speichern</button></div>
+    <div class="dfoot"><div class="lc"><button type="button" class="btn danger" id="dDel">Löschen</button><button type="button" class="btn" id="dMove">Position ändern</button></div>
+    <div class="rc"><label class="cam" aria-label="Foto aufnehmen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><input type="file" id="dCam" accept="image/*" capture="environment" hidden></label><button class="btn pri sv">Speichern</button></div></div>
   </form>
 </div>
 <datalist id="lGew"></datalist><datalist id="lFirma"></datalist>
@@ -460,41 +465,84 @@ async function report(onlyOpen){
   const pr=P();let ds=projDefs().filter(d=>onlyOpen?(d.status==='offen'||d.status==='arbeit'):visible(d)).sort((a,b)=>a.nr-b.nr);
   if(!ds.length)return toast('Keine Mängel für den Bericht');
   closeSheet();toast('Bericht wird erstellt …',120000);
-  const doc=new jspdf.jsPDF({unit:'mm',format:'a4'}),M=14,PW=210-2*M;let y=M;
-  const need=h=>{if(y+h>297-M){doc.addPage();y=M}};
-  const T=(s,x,yy,o)=>doc.text(String(s),x,yy,o);
-  doc.setFont('helvetica','bold');doc.setFontSize(22);T('Mängelbericht',M,y+8);y+=16;
-  doc.setFontSize(13);T(pr.name,M,y);y+=6;doc.setFont('helvetica','normal');doc.setFontSize(9);doc.setTextColor(110);
-  T('Stand '+new Date().toLocaleString('de-AT')+' · '+ds.length+' Mängel'+(onlyOpen?' (nur offene / in Bearbeitung)':''),M,y);y+=9;doc.setTextColor(0);doc.setFontSize(10);
-  ST.forEach(s=>{doc.setFillColor(s.c);doc.circle(M+2,y-1.3,1.8,'F');T(s.l+': '+ds.filter(d=>d.status===s.k).length,M+6,y);y+=5.5});y+=4;
-  const cols=[[M,'Nr'],[M+10,'Mangel'],[M+92,'Status'],[M+120,'Zuständig'],[M+158,'Frist']];
-  const head=()=>{doc.setFillColor(230,227,222);doc.rect(M,y-4.5,PW,7,'F');doc.setFont('helvetica','bold');doc.setFontSize(9);cols.forEach(c=>T(c[1],c[0]+1,y));doc.setFont('helvetica','normal');y+=6};
-  head();
-  for(const d of ds){const tl=doc.splitTextToSize(d.title||'',80),fl=doc.splitTextToSize(d.firma||'',36),h=Math.max(tl.length,fl.length)*4+2;
-    if(y+h>297-M){doc.addPage();y=M+4;head()}
-    T(d.nr,M+1,y);T(tl,M+11,y);doc.setTextColor(stOf(d.status).c);T(stOf(d.status).l,M+93,y);doc.setTextColor(0);T(fl,M+121,y);T(fmtD(d.due),M+159,y);
-    doc.setDrawColor(220);doc.line(M,y+h-3.5,M+PW,y+h-3.5);y+=h}
+  const doc=new jspdf.jsPDF({unit:'mm',format:'a4'}),M=12,W=210,H=297,PW=W-2*M,TOP=22,BOT=H-16;let y=TOP;
+  const now=new Date(),stamp=now.toLocaleDateString('de-AT')+' '+now.toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'});
+  const T=(s,x,yy,o)=>doc.text(String(s??''),x,yy,o);
+  const F=(st,sz,c)=>{doc.setFont('helvetica',st);doc.setFontSize(sz);doc.setTextColor(...(c||[30,30,30]))};
+  const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+  const page=()=>{doc.addPage();y=TOP};
+  const need=h=>{if(y+h>BOT)page()};
+  const pill=(txt,x,yy,col,align)=>{F('bold',8,[255,255,255]);const w=doc.getTextWidth(txt)+5;const px=align==='right'?x-w:x;doc.setFillColor(...rgb(col));doc.roundedRect(px,yy-3.6,w,5,1.2,1.2,'F');T(txt,px+2.5,yy);return w};
+  const head=(cols,yy)=>{doc.setFillColor(245,245,245);doc.rect(M,yy-4.5,PW,7,'F');F('bold',8,[90,90,90]);cols.forEach(c=>T(c[1],c[0],yy,c[2]?{align:'right'}:undefined))};
+  const fit=(dm,bw,bh)=>{let w=bw,h=w*dm.h/dm.w;if(h>bh){h=bh;w=h*dm.w/dm.h}return{w,h}};
+  const user=Sync.user?.email||'';
+  const prio=d=>d.prio||'';
+
+  /* Deckblatt */
+  y=34;F('bold',24);T('Mängelbericht',M,y);y+=9;F('normal',14,[90,90,90]);T(pr.name,M,y);y+=12;
+  const info=[['Projekt',pr.name],['Erstellt am',stamp],['Erstellt von',user],['Umfang',onlyOpen?'Offene und in Bearbeitung':'Alle Mängel laut aktuellem Filter'],['Anzahl Mängel',String(ds.length)],['Pläne',[...new Set(ds.map(d=>S.plans.find(p=>p.id===d.planId)?.name).filter(Boolean))].join(', ')]].filter(r=>r[1]);
+  doc.setDrawColor(225);
+  for(const [k,v] of info){const L=doc.splitTextToSize(v,PW-45);F('normal',9,[120,120,120]);T(k,M,y);F('normal',10);T(L,M+45,y);y+=L.length*4.6+2;doc.line(M,y-3,M+PW,y-3)}
+  y+=6;F('bold',11);T('Status',M,y);y+=5;
+  let bx=M;for(const s of ST){const n=ds.filter(d=>d.status===s.k).length;if(!n)continue;const w=PW*n/ds.length;doc.setFillColor(...rgb(s.c));doc.rect(bx,y,w,6,'F');bx+=w}y+=11;
+  ST.forEach((s,i)=>{const x=M+i*(PW/4);doc.setFillColor(...rgb(s.c));doc.rect(x,y-3.2,3.5,3.5,'F');F('normal',9);T(s.l,x+5.5,y);F('bold',16);T(ds.filter(d=>d.status===s.k).length,x+5.5,y+8)});y+=20;
+  const firms=[...new Set(ds.map(d=>d.firma||'– ohne Zuständigkeit –'))].sort();
+  F('bold',11);T('Nach Zuständigkeit',M,y);y+=7;
+  const fc=[[M+2,'Zuständig'],[M+110,'Offen',1],[M+130,'In Bearb.',1],[M+150,'Erledigt',1],[M+170,'Abgen.',1],[M+PW-2,'Gesamt',1]];
+  head(fc,y);y+=7;
+  for(const f of firms){need(6);const fd=ds.filter(d=>(d.firma||'– ohne Zuständigkeit –')===f);F('normal',9);T(doc.splitTextToSize(f,100)[0],M+2,y);
+    ST.forEach((s,i)=>T(fd.filter(d=>d.status===s.k).length||'–',fc[i+1][0],y,{align:'right'}));F('bold',9);T(fd.length,M+PW-2,y,{align:'right'});doc.line(M,y+2,M+PW,y+2);y+=6.5}
+
+  /* Mängelliste */
+  page();F('bold',14);T('Mängelliste',M,y);y+=8;
+  const lc=[[M+2,'Nr.'],[M+14,'Titel'],[M+86,'Status'],[M+112,'Priorität'],[M+134,'Zuständig'],[M+PW-2,'Frist',1]];
+  head(lc,y);y+=7;const td=today();
+  for(const d of ds){const tl=doc.splitTextToSize(d.title||'(ohne Titel)',70),fl=doc.splitTextToSize(d.firma||'',32),h=Math.max(tl.length,fl.length)*4+3;
+    if(y+h>BOT){page();head(lc,y);y+=7}
+    F('bold',9);T(d.nr,M+2,y);F('normal',9);T(tl,M+14,y);pill(stOf(d.status).l,M+86,y,stOf(d.status).c);F('normal',9);T(prio(d),M+112,y);T(fl,M+134,y);
+    const late=d.due&&d.due<td&&(d.status==='offen'||d.status==='arbeit');F(late?'bold':'normal',9,late?[200,55,30]:undefined);T(fmtD(d.due),M+PW-2,y,{align:'right'});
+    doc.setDrawColor(230);doc.line(M,y+h-3.2,M+PW,y+h-3.2);y+=h}
+
+  /* Planübersichten */
   for(const p of projPlans()){const on=ds.filter(d=>d.planId===p.id);if(!on.length)continue;
     const img=p.kind==='map'?await mapShot(on):await planShot(p,on);if(!img)continue;
-    doc.addPage();y=M;doc.setFont('helvetica','bold');doc.setFontSize(13);T('Übersicht: '+p.name,M,y+5);y+=10;
-    const dm=await dims(img);let w=PW,h=w*dm.h/dm.w;if(h>297-M-y){h=297-M-y;w=h*dm.w/dm.h}doc.addImage(img,'JPEG',M,y,w,h);
-    if(p.kind==='map'){doc.setFontSize(7);doc.setFont('helvetica','normal');doc.setTextColor(110);T('Luftbild: basemap.at / Esri',M,y+h+4);doc.setTextColor(0)}}
-  doc.addPage();y=M;
+    page();F('bold',14);T('Plan: '+p.name,M,y);F('normal',9,[120,120,120]);T(on.length+' Mängel',M+PW,y,{align:'right'});y+=5;
+    const z=fit(await dims(img),PW,BOT-y-6);doc.setDrawColor(200);doc.rect(M,y,z.w,z.h);doc.addImage(img,'JPEG',M,y,z.w,z.h);
+    if(p.kind==='map'){F('normal',7,[120,120,120]);T('Luftbild: basemap.at / Esri',M,y+z.h+4)}}
+
+  /* Einzelne Mängel */
+  page();
   for(const d of ds){
-    const s=stOf(d.status),p=S.plans.find(x=>x.id===d.planId);need(50);
-    doc.setFillColor(s.c);doc.rect(M,y,PW,9,'F');doc.setTextColor(255);doc.setFont('helvetica','bold');doc.setFontSize(12);
-    T('#'+d.nr+'  '+doc.splitTextToSize(d.title||'(ohne Titel)',140)[0],M+3,y+6.2);doc.setFontSize(10);T(s.l,M+PW-3,y+6.2,{align:'right'});doc.setTextColor(0);y+=14;
-    const rows=[['Priorität',d.prio],['Gewerk',d.gewerk],['Zuständig',d.firma],['Frist',fmtD(d.due)],['Plan',p?.name],['Position',p?.kind==='map'?d.lat.toFixed(6)+', '+d.lng.toFixed(6):''],['GPS bei Erfassung',d.gps?`${d.gps.lat.toFixed(6)}, ${d.gps.lng.toFixed(6)} (±${d.gps.acc} m)`:''],['Erfasst',fmtT(d.created)+(d.updated?' · geändert '+fmtT(d.updated):'')]].filter(r=>r[1]);
-    doc.setFontSize(9);for(const r of rows){need(5);doc.setFont('helvetica','bold');T(r[0],M,y);doc.setFont('helvetica','normal');T(String(r[1]),M+34,y);y+=4.6}
-    if(d.desc){y+=1;const L=doc.splitTextToSize(d.desc,PW);for(const l of L){need(5);T(l,M,y);y+=4.4}}
-    y+=3;
-    const ims=[];const sh=p?(p.kind==='map'?await mapShot([d],d):await planShot(p,[d],d)):null;if(sh)ims.push(sh);ims.push(...d.photos);
-    for(let i=0;i<ims.length;i+=2){const pair=ims.slice(i,i+2),ds2=await Promise.all(pair.map(dims));const cw=(PW-4)/2;
-      const sz=ds2.map(m=>{let w=cw,h=w*m.h/m.w;if(h>70){h=70;w=h*m.w/m.h}return{w,h}});const rh=Math.max(...sz.map(z=>z.h));need(rh+4);
-      pair.forEach((im,j)=>doc.addImage(im,'JPEG',M+j*(cw+4),y,sz[j].w,sz[j].h));y+=rh+4}
-    y+=6;doc.setDrawColor(200);need(4);doc.line(M,y-3,M+PW,y-3);
+    const s=stOf(d.status),p=S.plans.find(x=>x.id===d.planId);
+    if(y>TOP+2&&y+95>BOT)page();
+    // Kopfzeile des Mangels
+    doc.setFillColor(...rgb(s.c));doc.rect(M,y,14,10,'F');F('bold',12,[255,255,255]);T(d.nr,M+7,y+6.8,{align:'center'});
+    F('bold',12);T(doc.splitTextToSize(d.title||'(ohne Titel)',PW-60)[0],M+17,y+6.8);pill(s.l,M+PW,y+6.6,s.c,'right');y+=14;
+    // links Planausschnitt, rechts Eigenschaften
+    const top=y,sh=p?(p.kind==='map'?await mapShot([d],d):await planShot(p,[d],d)):null;let lh=0;
+    if(sh){const z=fit(await dims(sh),84,63);doc.setDrawColor(200);doc.addImage(sh,'JPEG',M,top,z.w,z.h);doc.rect(M,top,z.w,z.h);lh=z.h;F('normal',7,[120,120,120]);T(p.name,M,top+z.h+3.5);lh+=5}
+    const ax=sh?M+90:M,aw=M+PW-ax;
+    const rows=[['Status',s.l],['Priorität',prio(d)],['Gewerk',d.gewerk],['Zuständig',d.firma],['Frist',fmtD(d.due)],['Plan',p?.name],
+      ['Position',p?.kind==='map'?d.lat.toFixed(6)+', '+d.lng.toFixed(6):''],['GPS',d.gps?`${d.gps.lat.toFixed(6)}, ${d.gps.lng.toFixed(6)} (±${d.gps.acc} m)`:''],
+      ['Erstellt',fmtT(d.created)],['Geändert',d.updated?fmtT(d.updated):'']].filter(r=>r[1]);
+    let ry=top+3;doc.setDrawColor(230);
+    for(const [k,v] of rows){const L=doc.splitTextToSize(String(v),aw-30);F('normal',8.5,[120,120,120]);T(k,ax,ry);F(k==='Status'?'bold':'normal',9,k==='Status'?rgb(s.c):undefined);T(L,ax+28,ry);ry+=L.length*4.2+1.6;doc.line(ax,ry-2.6,ax+aw,ry-2.6)}
+    y=Math.max(top+lh,ry)+3;
+    if(d.desc){need(12);F('bold',9.5);T('Beschreibung',M,y);y+=5;F('normal',9.5);for(const l of doc.splitTextToSize(d.desc,PW)){need(5);T(l,M,y);y+=4.4}y+=2}
+    if(d.photos.length){need(14);F('bold',9.5);T('Fotos ('+d.photos.length+')',M,y);y+=3.5;
+      const cw=(PW-8)/3;
+      for(let i=0;i<d.photos.length;i+=3){const row=d.photos.slice(i,i+3),zs=await Promise.all(row.map(async u=>fit(await dims(u),cw,cw*.75)));const rh=Math.max(...zs.map(z=>z.h));need(rh+7);
+        row.forEach((u,j)=>{const x=M+j*(cw+4);doc.addImage(u,'JPEG',x,y,zs[j].w,zs[j].h);doc.setDrawColor(210);doc.rect(x,y,zs[j].w,zs[j].h);F('normal',7,[120,120,120]);T('Foto '+(i+j+1),x,y+zs[j].h+3.2)});y+=rh+7}y+=2}
+    if(d.log?.length){need(12);F('bold',9.5);T('Verlauf',M,y);y+=4.5;
+      for(const l of d.log){need(5);F('normal',8,[120,120,120]);T(fmtT(l.t),M,y);F('normal',8.5);T(doc.splitTextToSize(l.x,PW-32)[0],M+32,y);y+=4.2}}
+    y+=4;doc.setDrawColor(190);doc.setLineWidth(.4);doc.line(M,y,M+PW,y);doc.setLineWidth(.2);y+=8;
   }
-  const n=doc.getNumberOfPages();doc.setFontSize(8);doc.setTextColor(120);for(let i=1;i<=n;i++){doc.setPage(i);T(pr.name+' · Mängelbericht · Seite '+i+'/'+n,105,292,{align:'center'})}
+
+  /* Kopf- und Fußzeilen */
+  const n=doc.getNumberOfPages();
+  for(let i=1;i<=n;i++){doc.setPage(i);doc.setDrawColor(200);
+    if(i>1){F('bold',8.5);T(pr.name,M,12);F('normal',8.5,[120,120,120]);T('Mängelbericht',M+PW,12,{align:'right'});doc.line(M,14.5,M+PW,14.5)}
+    doc.line(M,H-11,M+PW,H-11);F('normal',7.5,[120,120,120]);T('Erstellt am '+stamp+(user?' von '+user:''),M,H-7);T('Seite '+i+' von '+n,M+PW,H-7,{align:'right'})}
   dl(doc.output('blob'),`Maengelbericht_${safe(pr.name)}_${today()}.pdf`);toast('Bericht erstellt');
 }
 function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},3000)}
