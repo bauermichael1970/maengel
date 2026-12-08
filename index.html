@@ -173,7 +173,7 @@ details ul{margin:4px 0;padding-left:18px;font-size:13px;color:var(--mute)}
 
 <div class="sheet" id="sDef" hidden>
   <form id="fDef">
-    <div class="sh"><div class="dh" style="flex:1"><span class="nr" id="dNr"></span><input class="inp" id="dTitle" required placeholder="Kurztext, z. B. Abplatzung Stütze C4"></div><button type="button" class="btn" data-close>✕</button></div>
+    <div class="sh"><div class="dh" style="flex:1"><span class="nr" id="dNr"></span><input class="inp" id="dTitle" placeholder="Kurztext (optional), z. B. Abplatzung Stütze C4"></div><button type="button" class="btn" data-close>✕</button></div>
     <div class="stseg" id="dSt"></div>
     <div class="g2">
       <label class="f">Gewerk<input id="dGew" list="lGew" autocomplete="off"></label>
@@ -387,7 +387,6 @@ function openDef(id,draft,neu){
   $('#dLog').innerHTML=(d.log||[]).slice().reverse().map(l=>`<li>${fmtT(l.t)} – ${esc(l.x)}</li>`).join('')||'<li>noch keine Einträge</li>';
   openSheet('sDef');drawMarkers();
   const p=PL();if(map&&p)map.panTo(posOf(d,p),{animate:true});
-  if(isNew)setTimeout(()=>$('#dTitle').focus(),150);
 }
 function renderSt(){$$('#dSt button').forEach(b=>b.classList.toggle('on',b.dataset.k===edit.status));$('#dNr').style.setProperty('--c',stOf(edit.status).c)}
 $('#dSt').onclick=e=>{const b=e.target.closest('button');if(!b)return;edit.status=b.dataset.k;renderSt()};
